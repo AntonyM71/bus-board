@@ -88,12 +88,14 @@ The wizard asks:
    position. Nothing else about you is sent. Confirm the place it shows.
 2. **Bus timetable region.** It guesses from your address; confirm or choose.
 3. It then downloads that region's timetable (about 200 MB; about a minute on
-   a good connection).
+   a good connection). Then it searches it for the stops near you, which takes
+   a few minutes on a Zero with nothing on screen but a message.
 4. **Which stop you leave from.** The stops nearest your home, with the
-   services that call at each and where they go.
+   services that call at each and where they go. Once you pick, it reads the
+   timetable for that stop, which takes **around 10 minutes** on a Zero; this
+   is normal.
 5. **Where you want to go.** Tick the places. The board shows buses that go
-   to any of them. It reads the timetable for your stop now, which takes
-   **around 10 minutes** on a Zero; this is normal.
+   to any of them.
 6. **Names for services** with terse codes (press Enter to keep the code).
 7. **Minutes to walk to the stop.** It works out a guess; accept it or type your own.
 8. **Minutes to spare at the stop.**
@@ -102,8 +104,8 @@ The wizard asks:
 
 It then writes `config.toml` and the stop's timetable file, and setup carries
 on: it installs the board as a service that starts at power-on and restarts if
-it crashes. When it finishes, the panel shows the board. If it shows
-"No buses" at first, see step 11.
+it crashes. When it finishes, the panel shows the board straight away: the
+wizard has already read the timetable.
 
 ## 8. Changing settings later
 
@@ -143,9 +145,8 @@ keeps your `config.toml`.
 
 ## 11. Troubleshooting
 
-- **The panel says "No buses" just after setup.** The board is still reading the
-  timetable. Wait and check the log (step 9). Also, there may truly be no bus in the
-  next while.
+- **The panel says "No buses".** There may truly be no bus to your places in the
+  next while (late at night, say). If there should be, check the log (step 9).
 - **Upside down.** Add `eink_rotate = true` to `config.toml`, then restart the board.
 - **Faint ghost images.** Add `eink_full_refresh_every = 30` (default 60) to
   `config.toml` for a full clearing refresh more often, then restart.

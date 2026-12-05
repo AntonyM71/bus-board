@@ -6,7 +6,8 @@ Set one up: see [docs/setup-guide.md](docs/setup-guide.md).
 
 ## Run
 
-Needs Python 3.11+. The console display needs nothing else; the e-ink display needs `requirements.txt`.
+Needs Python 3.11+. The board with the console display needs nothing else; the e-ink display and the
+setup wizard need `requirements.txt`.
 
     python -m transport_board.main demo.toml          # demo board from fake data, refreshing
     python -m transport_board.main demo.toml --once   # print one board and exit
@@ -27,9 +28,11 @@ The setup wizard writes `config.toml` for your own stop; `config.example.toml` s
 1. **Ports and adapters.** `core/` imports only itself and five pure stdlib
    modules; adapters import `core/` and never each other.
    `tests/test_architecture.py` enforces both.
-2. **Zero third-party dependencies so far.** Config is TOML (`tomllib`), tests
-   are `unittest`, the import check is a 20-line `ast` scan. Add a dependency
-   only when a real adapter needs one.
+2. **Few third-party dependencies, at the edges only.** Config is TOML
+   (`tomllib`), tests are `unittest`, the import check is a 20-line `ast` scan.
+   The core and the bus source use the standard library alone; the e-ink
+   display needs Pillow and the panel driver, and the setup wizard's terminal
+   side needs questionary and rich. Add one only when a real adapter needs it.
 3. **Ports are `typing.Protocol`s.** Adapters need no base class; a class with
    the right method is an adapter.
 4. **The snapshot is frozen dataclasses.** Displays get `BoardSnapshot` and
@@ -78,8 +81,8 @@ The setup wizard writes `config.toml` for your own stop; `config.example.toml` s
     a Waveshare 2.13" e-Paper HAT V4 (250x122, black and white). It redraws
     only when the picture changes, with a full ghost-clearing refresh every
     60 updates. `display = "eink_preview"` writes the same picture to
-    `eink_preview.png` for developing on a PC. Only this display needs
-    third-party packages (`requirements.txt`).
+    `eink_preview.png` for developing on a PC. This display and the setup
+    wizard are the only parts that need third-party packages (`requirements.txt`).
 
 ## Setting up the Pi
 
@@ -91,8 +94,12 @@ See [docs/setup-guide.md](docs/setup-guide.md).
 and API keys and are git-ignored. Setting `home` sends those coordinates to
 routing.openstreetmap.de; leave it out to keep everything local.
 
+The setup wizard sends the address or postcode you type to OpenStreetMap
+(nominatim.openstreetmap.org) to find where it is, and your home and stop
+coordinates to routing.openstreetmap.de to guess the walk time.
+
 ## Not built yet
 
 The rail adapter (on hold), the web kiosk display (on hold), disruption messages,
-per-source poll intervals, night dimming, Pi deployment. Search the code for
+per-source poll intervals, night dimming. Search the code for
 `ponytail:` to find each deliberate shortcut and when to revisit it.
