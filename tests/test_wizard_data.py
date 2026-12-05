@@ -54,6 +54,15 @@ class WizardDataTest(unittest.TestCase):
         self.assertEqual([s.distance_m for s in both], sorted(s.distance_m for s in both))
         self.assertEqual(len(nearby_stops(self.zip, 52.0, -0.985, 1200, WED, limit=1)), 1)
 
+    def test_nearby_stops_names_services_as_the_timetable_does(self):
+        feed = dict(GTFS, **{"routes.txt": "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                                           'R1,A1,"X1","Sometown Express",3\n'})
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for name, text in feed.items():
+                z.writestr(name, text)
+        (stop,) = nearby_stops(self.zip, 52.001, -0.99, 600, WED)
+        self.assertEqual(stop.services, ("Sometown Express",))
+
     def test_stop_with_only_set_down_trips_is_dropped(self):
         self.assertEqual(nearby_stops(self.zip, 52.2, -1.0, 300, WED), [])
 

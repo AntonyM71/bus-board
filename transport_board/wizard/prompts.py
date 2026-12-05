@@ -7,10 +7,9 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn
 
 
 def _answer(question):
-    answer = question.ask()
-    if answer is None:  # questionary's way of saying Ctrl+C
-        raise KeyboardInterrupt
-    return answer
+    # unsafe_ask lets Ctrl+C (KeyboardInterrupt) and Ctrl+D (EOFError) through to flow.run,
+    # which says "Cancelled"; ask() would print its own message and turn Ctrl+C into None.
+    return question.unsafe_ask()
 
 
 class RichPrompts:

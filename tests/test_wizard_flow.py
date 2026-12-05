@@ -1,3 +1,5 @@
+import http.client
+import json
 import tempfile
 import tomllib
 import unittest
@@ -15,10 +17,11 @@ class ScriptedPrompts:
     def __init__(self, answers):
         self.answers = list(answers)
         self.said = []
+        self.asked = []  # (message, default) of each text prompt
 
     def _next(self):
         answer = self.answers.pop(0)
-        if isinstance(answer, KeyboardInterrupt):
+        if isinstance(answer, BaseException):
             raise answer
         return answer
 
@@ -26,6 +29,7 @@ class ScriptedPrompts:
         self.said.append(message)
 
     def text(self, message, default=""):
+        self.asked.append((message, default))
         return self._next()
 
     def secret(self, message):
@@ -74,6 +78,25 @@ class WizardFlowTest(unittest.TestCase):
                          ("STOP", ["TOWN"], "KEY"))
         self.assertTrue((self.dir / "timetable_STOP.json").exists())
         self.assertFalse((self.dir / "timetable_download.zip.part").exists())
+        self.assertTrue(any("Finding the bus stops near you" in m for m in prompts.said))
+        self.assertIn(("X1: name to show on the board (Enter to keep X1)", ""), prompts.asked)
+        self.assertTrue(any("sudo systemctl restart bus-board" in m for m in prompts.said))
+
+    def test_service_names_use_the_timetable_service_name(self):
+        def both_names(region, dest, progress=None):
+            feed = dict(GTFS, **{"routes.txt": "route_id,agency_id,route_short_name,route_long_name,route_type\n"
+                                               'R1,A1,"X1","Sometown Express",3\n'})
+            with zipfile.ZipFile(dest, "w") as z:
+                for name, text in feed.items():
+                    z.writestr(name, text)
+
+        answers = list(HAPPY)
+        answers[5] = "Express"
+        ok, _ = self.go(answers, download=both_names)
+        self.assertTrue(ok)
+        config = tomllib.loads((self.dir / "config.toml").read_text(encoding="utf-8"))
+        cache = json.loads((self.dir / "timetable_STOP.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(config["bus_service_names"]), {c["service"] for c in cache["calls"]})
 
     def test_unknown_address_asks_again(self):
         found = iter([[], [HOME]])
@@ -103,17 +126,35 @@ class WizardFlowTest(unittest.TestCase):
                 (self.dir / "config.toml").unlink()
 
     def test_download_failure_writes_nothing(self):
-        def fail(region, dest, progress=None):
-            dest.write_bytes(b"half")
+        for error in (OSError("network down"), http.client.IncompleteRead(b"network down")):
+            with self.subTest(error=type(error).__name__):
+                def fail(region, dest, progress=None):
+                    dest.write_bytes(b"half")
+                    raise error
+
+                ok, prompts = self.go(HAPPY[:3], download=fail)
+                self.assertFalse(ok)
+                self.assertEqual(list(self.dir.iterdir()), [])
+                self.assertTrue(any("Couldn't download" in m for m in prompts.said))
+
+    def test_cleanup_leaves_other_programs_files_alone(self):
+        def board_busy_too(region, dest, progress=None):
+            (dest.parent / "timetable_STOP.zip.part").write_bytes(b"the board's")  # a running board
+            (dest.parent / "logs").mkdir()
             raise OSError("network down")
 
-        ok, prompts = self.go(HAPPY[:3], download=fail)
+        ok, _ = self.go(HAPPY[:3], download=board_busy_too)
         self.assertFalse(ok)
-        self.assertEqual(list(self.dir.iterdir()), [])
-        self.assertTrue(any("network down" in m for m in prompts.said))
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["logs", "timetable_STOP.zip.part"])
 
     def test_cancel_writes_nothing(self):
         ok, prompts = self.go(HAPPY[:4] + [KeyboardInterrupt()])
+        self.assertFalse(ok)
+        self.assertEqual(list(self.dir.iterdir()), [])
+        self.assertIn("Cancelled, nothing written.", prompts.said)
+
+    def test_ctrl_d_cancels_too(self):
+        ok, prompts = self.go(HAPPY[:4] + [EOFError()])
         self.assertFalse(ok)
         self.assertEqual(list(self.dir.iterdir()), [])
         self.assertIn("Cancelled, nothing written.", prompts.said)

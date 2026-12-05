@@ -86,7 +86,8 @@ def nearby_stops(gtfs_zip: Path, lat: float, lon: float, radius_m: int, today: d
 
         days = [today + timedelta(days=n) for n in range(DAYS_AHEAD + 1)]
         running = running_services(rows("calendar.txt"), rows("calendar_dates.txt"), days)
-        routes = {r["route_id"]: r["route_short_name"] or r["route_long_name"] for r in rows("routes.txt")}
+        # The same name build_cache gives a service, so the stop list matches the board.
+        routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"] for r in rows("routes.txt")}
         services, headsigns = {}, {}
         for r in rows("trips.txt"):
             if r["trip_id"] in boards and running[r["service_id"]]:

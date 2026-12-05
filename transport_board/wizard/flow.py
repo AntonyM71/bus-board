@@ -30,7 +30,7 @@ class Prompts(Protocol):
     def select(self, message: str, choices: list[tuple[str, T]]) -> T: ...  # (label, value)
     def checkbox(self, message: str, choices: list[tuple[str, T]]) -> list[T]: ...
     def progress(self, message: str) -> AbstractContextManager[Callable[[int, int | None], None]]: ...
-    # Any of these raises KeyboardInterrupt when the user cancels.
+    # Any of these raises KeyboardInterrupt (Ctrl+C) or EOFError (Ctrl+D) when the user cancels.
 
 
 def _whole(prompts: Prompts, message: str, default: int, low: int, high: int) -> int:
@@ -80,7 +80,8 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
     """True when config.toml was written."""
     config_path = data_dir / "config.toml"
     part = data_dir / "timetable_download.zip.part"
-    before = {p.name for p in data_dir.iterdir()}
+    # Only files this run makes, and only if new: data_dir may be shared with a running board.
+    made = [p for p in (part, data_dir / "walk_cache.json") if not p.exists()]
     done = False
     try:
         old_key = ""
@@ -96,13 +97,15 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
         try:
             with prompts.progress("Downloading the timetable") as progress:
                 download(region, part, progress)
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             prompts.say(f"Couldn't download the timetable: {e}")
             return False
 
+        prompts.say("Finding the bus stops near you (a few minutes on a Pi Zero)...")
         try:
             stops = data.nearby_stops(part, place.lat, place.lon, 600, today)
             if not stops:
+                prompts.say("None close by. Looking a little further (a few more minutes)...")
                 stops = data.nearby_stops(part, place.lat, place.lon, 1200, today)
         except zipfile.BadZipFile:
             prompts.say("The timetable download looks damaged. Run the wizard again.")
@@ -131,8 +134,8 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
             prompts.say("Some other buses that pass the same stops may appear too.")
 
         names = {}
-        for service in stop.services:
-            name = prompts.text(f"{service}: name to show on the board [{service}]", service).strip()
+        for service in sorted({c["service"] for c in cache["calls"]}):  # the board's own keys
+            name = prompts.text(f"{service}: name to show on the board (Enter to keep {service})", "").strip()
             if name and name != service:
                 names[service] = name
 
@@ -152,6 +155,8 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
             ('Waveshare 2.13" e-ink HAT', "eink"), ("Console (text in the terminal)", "console")])
 
         cache_path = data_dir / f"timetable_{stop.stop_id}.json"
+        if not cache_path.exists():
+            made.append(cache_path)
         cache_path.write_text(json.dumps(cache), encoding="utf-8")
         config_path.write_text(render_config(Answers(
             (place.lat, place.lon), region, stop.stop_id, stop.name, (stop.lat, stop.lon), stop_codes,
@@ -164,14 +169,13 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
         prompts.say(f"Stop: {stop.name} ({stop.stop_id})\n"
                     f"Destinations: {', '.join(picked)}\n"
                     f"Walk {walking} min, {buffer} min to spare. Display: {display}.")
-        prompts.say(f"Written {config_path}. Next: sh deploy/setup.sh")
+        prompts.say(f"Written {config_path}. Next: sudo systemctl restart bus-board "
+                    "(first setup: setup.sh carries on by itself).")
         return True
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         prompts.say("Cancelled, nothing written.")
         return False
     finally:
-        part.unlink(missing_ok=True)
-        if not done:  # leave nothing this run created (walk_cache.json, a fresh cache)
-            for p in data_dir.iterdir():
-                if p.name not in before:
-                    p.unlink(missing_ok=True)
+        for p in made:
+            if p == part or not done:
+                p.unlink(missing_ok=True)
