@@ -1,8 +1,9 @@
 """The setup conversation. Asks through `Prompts`, so tests need no terminal."""
+import http.client
 import json
 import os
 import tomllib
-import urllib.error
+import zipfile
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from datetime import date
@@ -11,12 +12,14 @@ from typing import Protocol, TypeVar
 
 from transport_board.adapters.sources.bus_bods.source import _download
 from transport_board.adapters.sources.bus_bods.timetable import build_cache
+from transport_board.core.ports import SourceError
 from transport_board.adapters.system.walk_time import walk_minutes
 
 from . import data
 from .config_file import Answers, render_config
 
 T = TypeVar("T")
+AGAIN = object()  # the "search again" choice
 
 
 class Prompts(Protocol):
@@ -43,7 +46,8 @@ def _ask_place(prompts: Prompts, geocode) -> data.Place:
         query = prompts.text("Your address or postcode (sent to OpenStreetMap to find nearby stops)")
         try:
             places = geocode(query)
-        except (OSError, ValueError, KeyError) as e:  # URLError, timeouts, bad JSON, odd reply
+        except (OSError, http.client.HTTPException, ValueError, KeyError, AttributeError, TypeError) as e:
+            # network errors, truncated reads, bad JSON, odd reply shapes
             prompts.say(f"Couldn't look up that address: {e}")
             continue
         if not places:
@@ -53,8 +57,8 @@ def _ask_place(prompts: Prompts, geocode) -> data.Place:
                 return places[0]
         else:
             pick = prompts.select("Which one is it?", [(p.name, p) for p in places]
-                                  + [("None of these, search again", None)])
-            if pick:
+                                  + [("None of these, search again", AGAIN)])
+            if pick is not AGAIN:
                 return pick
 
 
@@ -76,6 +80,8 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
     """True when config.toml was written."""
     config_path = data_dir / "config.toml"
     part = data_dir / "timetable_download.zip.part"
+    before = {p.name for p in data_dir.iterdir()}
+    done = False
     try:
         old_key = ""
         if config_path.exists():
@@ -94,9 +100,13 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
             prompts.say(f"Couldn't download the timetable: {e}")
             return False
 
-        stops = data.nearby_stops(part, place.lat, place.lon, 600, today)
-        if not stops:
-            stops = data.nearby_stops(part, place.lat, place.lon, 1200, today)
+        try:
+            stops = data.nearby_stops(part, place.lat, place.lon, 600, today)
+            if not stops:
+                stops = data.nearby_stops(part, place.lat, place.lon, 1200, today)
+        except zipfile.BadZipFile:
+            prompts.say("The timetable download looks damaged. Run the wizard again.")
+            return False
         if not stops:
             prompts.say("No bus stops with services within 1.2 km of that address.")
             return False
@@ -106,7 +116,11 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
         stop = next(s for s in stops if s.stop_id == stop_id)
 
         prompts.say("Reading the timetable for that stop (this can take a few minutes)...")
-        cache = build_cache(part, stop.stop_id, today)
+        try:
+            cache = build_cache(part, stop.stop_id, today)
+        except (zipfile.BadZipFile, SourceError):
+            prompts.say("The timetable download looks damaged. Run the wizard again.")
+            return False
 
         found = data.destinations(cache)
         while not (picked := prompts.checkbox("Where do you want to go? (Space to tick, Enter to finish)", [
@@ -146,6 +160,10 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
             os.chmod(config_path, 0o600)
         except OSError:
             pass  # Windows
+        done = True
+        prompts.say(f"Stop: {stop.name} ({stop.stop_id})\n"
+                    f"Destinations: {', '.join(picked)}\n"
+                    f"Walk {walking} min, {buffer} min to spare. Display: {display}.")
         prompts.say(f"Written {config_path}. Next: sh deploy/setup.sh")
         return True
     except KeyboardInterrupt:
@@ -153,3 +171,7 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
         return False
     finally:
         part.unlink(missing_ok=True)
+        if not done:  # leave nothing this run created (walk_cache.json, a fresh cache)
+            for p in data_dir.iterdir():
+                if p.name not in before:
+                    p.unlink(missing_ok=True)

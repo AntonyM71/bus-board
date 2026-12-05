@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.test_bus_bods import GTFS, WED
 from transport_board.wizard.data import Place
-from transport_board.wizard.flow import run
+from transport_board.wizard.flow import AGAIN, run
 
 HOME = Place("1 High Street, Sometown", 52.001, -0.99, "east_midlands")  # 110 m from STOP
 
@@ -66,8 +66,9 @@ class WizardFlowTest(unittest.TestCase):
         return run(prompts, self.dir, WED, **{**self.stubs, **override}), prompts
 
     def test_happy_path_writes_a_working_config(self):
-        ok, _ = self.go(HAPPY)
+        ok, prompts = self.go(HAPPY)
         self.assertTrue(ok)
+        self.assertTrue(any("Walk 4 min, 2 min to spare" in m for m in prompts.said))
         config = tomllib.loads((self.dir / "config.toml").read_text(encoding="utf-8"))
         self.assertEqual((config["feeds"][0]["origin"], config["destinations"], config["bods_api_key"]),
                          ("STOP", ["TOWN"], "KEY"))
@@ -81,10 +82,12 @@ class WizardFlowTest(unittest.TestCase):
         self.assertTrue(any("couldn't find" in m.lower() for m in prompts.said))
 
     def test_network_failure_on_lookup_asks_again(self):
+        import http.client
         import json
         import urllib.error
         for error in (urllib.error.URLError("offline"), json.JSONDecodeError("bad", "", 0), KeyError("lat"),
-                      TimeoutError("slow")):
+                      TimeoutError("slow"), http.client.IncompleteRead(b""), AttributeError("x"),
+                      TypeError("x")):
             with self.subTest(error=type(error).__name__):
                 results = [error, [HOME]]
 
@@ -127,6 +130,31 @@ class WizardFlowTest(unittest.TestCase):
         self.assertTrue(ok)
         config = tomllib.loads((self.dir / "config.toml").read_text(encoding="utf-8"))
         self.assertEqual(config["bods_api_key"], "OLD")
+
+    def test_search_again_choice_then_a_place(self):
+        other = Place("2 High Street, Sometown", 52.001, -0.99, "east_midlands")
+        ok, _ = self.go(["a", AGAIN, "b", HOME] + HAPPY[2:], geocode=lambda q: [HOME, other])
+        self.assertTrue(ok)
+
+    def test_cancel_after_walk_removes_walk_cache(self):
+        def walk(home, dest, cache_file):
+            cache_file.write_text("{}", encoding="utf-8")
+            return 4
+
+        ok, _ = self.go(HAPPY[:7] + [KeyboardInterrupt()], walk=walk)
+        self.assertFalse(ok)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_cancel_keeps_preexisting_walk_cache(self):
+        (self.dir / "walk_cache.json").write_text("{}", encoding="utf-8")
+        ok, _ = self.go(HAPPY[:7] + [KeyboardInterrupt()])
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["walk_cache.json"])
+
+    def test_damaged_download_writes_nothing(self):
+        ok, prompts = self.go(HAPPY[:3], download=lambda r, d, progress=None: d.write_bytes(b"not a zip"))
+        self.assertFalse(ok)
+        self.assertEqual(list(self.dir.iterdir()), [])
+        self.assertTrue(any("damaged" in m for m in prompts.said))
 
     def test_no_stops_nearby_gives_up(self):
         far = Place("Far Away", 52.5, -1.0, "east_midlands")
