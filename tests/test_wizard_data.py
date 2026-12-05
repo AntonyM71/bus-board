@@ -1,6 +1,10 @@
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
-from transport_board.wizard.data import Place, geocode, region_for
+from tests.test_bus_bods import GTFS, WED
+from transport_board.wizard.data import Place, geocode, nearby_stops, region_for
 
 
 class WizardDataTest(unittest.TestCase):
@@ -27,6 +31,23 @@ class WizardDataTest(unittest.TestCase):
 
     def test_geocode_with_no_results_is_empty(self):
         self.assertEqual(geocode("zzzz", fetch_json=lambda url: []), [])
+
+    def test_nearby_stops(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.zip = Path(tmp.name) / "gtfs.zip"
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for name, text in GTFS.items():
+                z.writestr(name, text)
+        (stop,) = nearby_stops(self.zip, 52.001, -0.99, 600, WED)  # about 110 m north of STOP
+        self.assertEqual((stop.stop_id, stop.name, stop.services, stop.headsigns),
+                         ("STOP", "Stop", ("X1",), ("Town",)))
+        self.assertLess(abs(stop.distance_m - 111), 5)
+        both = nearby_stops(self.zip, 52.0, -0.985, 1200, WED)  # between STOP and TOWN
+        self.assertEqual({s.stop_id for s in both}, {"BEFORE", "STOP", "TOWN"})  # BEFORE is 1030 m away
+        self.assertEqual(len(nearby_stops(self.zip, 52.0, -0.985, 1200, WED, limit=1)), 1)
+        # NOT_STOP's only trip is not in trips.txt, so it has no running service.
+        self.assertEqual(nearby_stops(self.zip, 53.0, -1.0, 300, WED), [])
 
 
 if __name__ == "__main__":
