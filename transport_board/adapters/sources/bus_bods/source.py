@@ -15,6 +15,7 @@ import os
 import sys
 import threading
 import urllib.request
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -35,6 +36,7 @@ MAX_REPORT_AGE = timedelta(minutes=5)
 LIVE_MIN_INTERVAL = timedelta(seconds=60)
 LIVE_BACKOFF_MAX = timedelta(minutes=15)
 BBOX_MARGIN = 0.01  # degrees, about 1 km
+UPSTREAM_SLACK = timedelta(minutes=5)  # extra route covered, for buses running late
 
 
 def _download(region: str, dest: Path) -> None:
@@ -71,7 +73,7 @@ class BodsSource:
         self._next_try: datetime | None = None  # set while backing off after a failure
         self._backoff = timedelta(0)
         self._live_status: str | None = None
-        self._followed: dict[tuple, datetime] = {}  # (noc, origin departure) -> last expected time
+        self._estimates: dict[tuple, datetime] = {}  # (noc, origin departure) -> last expected time
 
     def _file(self, origin: str) -> Path:
         return self._dir / f"timetable_{origin}.json"
@@ -142,16 +144,24 @@ class BodsSource:
         """Expected times by (id(call), service day start), for the calls a live bus can be matched to."""
         if not self._api_key:
             return {}
-        self._followed = {k: t for k, t in self._followed.items() if t > now}
-        wanted = any(now <= scheduled <= now + self._live_lead for _, scheduled, _ in upcoming)
-        if not (wanted or self._followed):
-            return {}
+        # Last estimate per journey, kept a while after it passes so a departed bus stays departed.
+        self._estimates = {k: t for k, t in self._estimates.items() if t > now - LATE_GRACE}
 
+        # Calls keyed the way the live feed describes a journey; a shared key is ambiguous, so dropped.
+        by_key: dict[tuple, tuple | None] = {}
+        for c, scheduled, start in upcoming:
+            if c.get("path"):
+                key = (c["noc"], start + _hms(c["origin_time"]))
+                by_key[key] = None if key in by_key else (c, scheduled, start)
+
+        # Only buses near their leave-by time, or already being followed, are worth a request.
+        needed = [m for key, m in by_key.items() if m is not None and (
+            now <= m[1] <= now + self._live_lead or self._estimates.get(key, now) > now)]
         due = self._last_fetch is None or now - self._last_fetch >= LIVE_MIN_INTERVAL
-        if due and (self._next_try is None or now >= self._next_try):
+        if needed and due and (self._next_try is None or now >= self._next_try):
             self._last_fetch = now
             try:
-                self._reports = parse_siri_vm(self._fetch_live(_bbox(cache), self._api_key))
+                self._reports = parse_siri_vm(self._fetch_live(_bbox(needed, self._live_lead + UPSTREAM_SLACK), self._api_key))
                 self._backoff, self._next_try = timedelta(0), None
                 self._status("bus live data ok")
             except Exception as e:
@@ -160,30 +170,29 @@ class BodsSource:
                 reason = (str(e) or type(e).__name__).replace(self._api_key, "***")
                 self._status(f"bus live data unavailable: {reason}")
 
-        # Calls keyed the way the live feed describes a journey; a shared key is ambiguous, so dropped.
-        by_key: dict[tuple, tuple | None] = {}
-        for c, _, start in upcoming:
-            if c.get("path"):
-                key = (c["noc"], start + _hms(c["origin_time"]))
-                by_key[key] = None if key in by_key else (c, start)
-
-        expected, seen = {}, {}
-        for r in self._reports:
-            if r.origin_aimed is None or now - r.recorded_at > MAX_REPORT_AGE:
-                continue
+        # Reports that could be one of our journeys: same operator and start time, and the
+        # same first stop when the report gives one.
+        candidates = [
+            r for r in self._reports
+            if r.origin_aimed and now - r.recorded_at <= MAX_REPORT_AGE
+            and by_key.get((r.noc, r.origin_aimed)) is not None
+            and (not r.origin_ref or r.origin_ref == by_key[(r.noc, r.origin_aimed)][0]["origin"])
+        ]
+        reporting = Counter((r.noc, r.origin_aimed) for r in candidates)
+        expected = {}
+        for r in candidates:
             key = (r.noc, r.origin_aimed)
-            match = by_key.get(key)
-            if match is None or (r.origin_ref and r.origin_ref != match[0]["origin"]):
+            if reporting[key] > 1:  # two buses claiming one journey: trust neither
                 continue
-            c, start = match
-            if key in seen and seen[key] >= r.recorded_at:
-                continue  # keep the newest report for each bus
+            c, _, start = by_key[key]
             path = [(lat, lon, start + _hms(t)) for lat, lon, t in c["path"]]
             when = expected_at_stop(path, c["at"], r.lat, r.lon, r.recorded_at)
             if when is not None:
-                seen[key] = r.recorded_at
-                expected[(id(c), start)] = when
-                self._followed[key] = when
+                expected[(id(c), start)] = self._estimates[key] = when
+        for key, m in by_key.items():
+            # A bus seen passing the stop stays gone even once it has left the path.
+            if m is not None and (id(m[0]), m[2]) not in expected and self._estimates.get(key, now) < now:
+                expected[(id(m[0]), m[2])] = self._estimates[key]
         return expected
 
     def _status(self, message: str) -> None:
@@ -197,8 +206,15 @@ def _hms(hms: str) -> timedelta:
     return timedelta(hours=h, minutes=m, seconds=s)
 
 
-def _bbox(cache: dict) -> tuple[float, float, float, float]:
-    """(min_lon, min_lat, max_lon, max_lat) around every path in the cache."""
-    points = [(lat, lon) for c in cache["calls"] for lat, lon, _ in c.get("path", [])]
+def _bbox(needed: list, reach: timedelta) -> tuple[float, float, float, float]:
+    """(min_lon, min_lat, max_lon, max_lat) around the last `reach` of route before the stop.
+
+    Only that stretch matters: a bus further upstream isn't due before its leave-by
+    window, and gets picked up as it comes closer.
+    """
+    points = []
+    for c, _, _ in needed:
+        stop = _hms(c["path"][c["at"]][2])
+        points += [(lat, lon) for lat, lon, t in c["path"] if stop - _hms(t) <= reach]
     lats, lons = [p[0] for p in points], [p[1] for p in points]
     return (min(lons) - BBOX_MARGIN, min(lats) - BBOX_MARGIN, max(lons) + BBOX_MARGIN, max(lats) + BBOX_MARGIN)

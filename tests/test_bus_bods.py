@@ -118,6 +118,14 @@ class BusBods(unittest.TestCase):
         self.assertEqual(day["path"], [[52.0, -1.0, "11:50:00"], [52.0, -0.99, "12:10:00"], [52.0, -0.98, "12:30:00"]])
         self.assertEqual(day["at"], 1)
 
+    def test_stop_without_coordinates_gets_no_path(self):
+        stops = GTFS["stops.txt"].replace("STOP,Stop,52.0,-0.99\n", "")
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for name, text in (GTFS | {"stops.txt": stops}).items():
+                z.writestr(name, text)
+        day = {c["time"]: c for c in build_cache(self.zip, "STOP", WED)["calls"]}["12:10:00"]
+        self.assertEqual(day["path"], [])
+
     def test_unknown_stop_is_an_error(self):
         with self.assertRaises(SourceError):
             build_cache(self.zip, "NOWHERE", WED)
@@ -188,7 +196,7 @@ class LiveBusBods(unittest.TestCase):
         self.dir = Path(tmp.name)
         self.fetches = []
         self.live = []  # activities the stub feed returns
-        self.fail = None  # exception the stub feed raises
+        self.feed_error = None  # exception the stub feed raises
 
     def source(self, now, calls=None, version=2, api_key="SECRETKEY"):
         cache = {"built": now.date().isoformat(), "stop": "STOP", "calls": calls or [call()]}
@@ -198,8 +206,8 @@ class LiveBusBods(unittest.TestCase):
 
         def fetch_live(bbox, key):
             self.fetches.append((bbox, key))
-            if self.fail:
-                raise self.fail
+            if self.feed_error:
+                raise self.feed_error
             return siri(*self.live)
 
         def download(region, dest):
@@ -234,7 +242,7 @@ class LiveBusBods(unittest.TestCase):
         self.assertEqual(self.fetches, [])
 
     def test_live_failure_falls_back_without_leaking_key(self):
-        self.fail = OSError("bad request to /datafeed/?api_key=SECRETKEY")
+        self.feed_error = OSError("bad request to /datafeed/?api_key=SECRETKEY")
         source = self.source(at_s(12, 5))
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -272,14 +280,14 @@ class LiveBusBods(unittest.TestCase):
         self.assertEqual(len(self.fetches), 2)
 
     def test_failed_fetch_backs_off(self):
-        self.fail = OSError("down")
+        self.feed_error = OSError("down")
         source = self.source(at_s(12, 5))
         with contextlib.redirect_stderr(io.StringIO()):
             polls = [(at_s(12, 5), 1), (at_s(12, 5, 30), 1), (at_s(12, 5, 50), 1),
                      (at_s(12, 6), 2), (at_s(12, 7, 59), 2), (at_s(12, 8), 3)]
             for when, fetches in polls:
                 if when == at_s(12, 8):
-                    self.fail = None
+                    self.feed_error = None
                 self.clock.value = when
                 source.get_departures("STOP")
                 self.assertEqual(len(self.fetches), fetches, when)
@@ -299,6 +307,32 @@ class LiveBusBods(unittest.TestCase):
         self.clock.value = at_s(12, 16)  # its expected time has passed: stop asking
         source.get_departures("STOP")
         self.assertEqual(len(self.fetches), 2)
+
+    def test_early_bus_stays_gone_after_it_leaves_the_path(self):
+        self.live = [activity(recorded=iso(12, 6), lon=-0.985)]  # 4 min early, already past the stop
+        source = self.source(at_s(12, 6))
+        self.assertLess(self.expected(source), at_s(12, 6))
+        self.clock.value = at_s(12, 7)
+        self.live = [activity(recorded=iso(12, 7), lon=-0.95)]  # 2 km on: off the path
+        self.assertLess(self.expected(source), at_s(12, 7))  # still departed, not back as 12:10 *
+
+    def test_two_buses_reporting_the_same_journey_are_both_ignored(self):
+        self.live = [activity(recorded=iso(12, 5), lon=-0.995), activity(recorded=iso(12, 4), lon=-0.999)]
+        self.assertIsNone(self.expected(self.source(at_s(12, 5))))
+
+    def test_bus_from_another_first_stop_does_not_spoil_the_match(self):
+        # Same operator and start time, but it started somewhere else: not a rival for this journey.
+        self.live = [activity(recorded=iso(12, 5), lon=-0.995),
+                     activity(recorded=iso(12, 5), lon=-0.991, origin_ref="ELSEWHERE")]
+        self.assertNear(self.expected(self.source(at_s(12, 5))), at_s(12, 15))
+
+    def test_request_box_covers_only_buses_that_need_live_data(self):
+        far = call(time="15:10:00", origin_time="14:00:00",
+                   path=[[53.5, -2.0, "14:50:00"], [53.5, -1.99, "15:10:00"]])
+        self.source(at_s(12, 5), calls=[call(), far]).get_departures("STOP")
+        min_lon, min_lat, max_lon, max_lat = self.fetches[0][0]
+        self.assertLess(max_lat, 52.5)
+        self.assertGreater(min_lon, -1.5)
 
     def test_old_cache_is_served_and_rebuilt(self):
         old = call()

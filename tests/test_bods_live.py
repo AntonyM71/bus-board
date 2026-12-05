@@ -50,6 +50,15 @@ class ParseSiriVm(unittest.TestCase):
     def test_activity_without_operator_or_time_is_skipped(self):
         self.assertEqual(parse_siri_vm(siri(activity(noc=None), activity(recorded=None))), [])
 
+    def test_a_malformed_report_is_skipped_alone(self):
+        reports = parse_siri_vm(siri(
+            activity(recorded="2026-11-11T12:05:00"),  # no UTC offset
+            activity(lat="not-a-number"),
+            activity(origin_aimed="yesterday"),
+            activity(noc="GOOD"),
+        ))
+        self.assertEqual([r.noc for r in reports], ["GOOD"])
+
     def test_recorded_sample_parses(self):
         reports = parse_siri_vm((Path(__file__).parent / "fixtures" / "sirivm_sample.xml").read_bytes())
         self.assertTrue(reports)

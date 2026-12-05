@@ -86,6 +86,8 @@ def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
                 route = routes[r["route_id"]]
                 agency = agencies.get(route["agency_id"], {})
                 s = shape[r["trip_id"]]
+                if stop_id not in coords:  # no position for our own stop: nothing to measure against
+                    s = s | {"path": [], "at": 0}
                 calls.append({
                     "time": at_stop[r["trip_id"]][0],
                     "dates": sorted(running[r["service_id"]]),

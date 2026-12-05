@@ -65,12 +65,19 @@ def parse_siri_vm(xml: bytes) -> list[VehicleReport]:
         if not (recorded and noc and lat and lon):
             continue
         aimed = text(".//s:OriginAimedDepartureTime")
-        reports.append(VehicleReport(
-            noc=noc,
-            origin_ref=text(".//s:OriginRef"),
-            origin_aimed=datetime.fromisoformat(aimed) if aimed else None,
-            recorded_at=datetime.fromisoformat(recorded),
-            lat=float(lat),
-            lon=float(lon),
-        ))
+        # One bad report from one operator must not cost the rest of the response.
+        try:
+            report = VehicleReport(
+                noc=noc,
+                origin_ref=text(".//s:OriginRef"),
+                origin_aimed=datetime.fromisoformat(aimed) if aimed else None,
+                recorded_at=datetime.fromisoformat(recorded),
+                lat=float(lat),
+                lon=float(lon),
+            )
+        except ValueError:
+            continue
+        times = [report.recorded_at] + ([report.origin_aimed] if report.origin_aimed else [])
+        if all(t.tzinfo is not None for t in times):  # times without an offset can't be compared
+            reports.append(report)
     return reports
