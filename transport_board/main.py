@@ -12,7 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from transport_board.adapters.displays.console import ConsoleDisplay
-from transport_board.adapters.sources.bus_bods import BodsTimetableSource
+from transport_board.adapters.sources.bus_bods import BodsSource
 from transport_board.adapters.sources.fake import DEMO_BUS, DEMO_RAIL, FakeSource
 from transport_board.adapters.system.clock import SystemClock
 from transport_board.adapters.system.walk_time import walk_minutes
@@ -23,7 +23,7 @@ from transport_board.core.domain import Mode
 SOURCES = {
     "fake_rail": lambda clock, config, data_dir: FakeSource(clock, Mode.TRAIN, DEMO_RAIL),
     "fake_bus": lambda clock, config, data_dir: FakeSource(clock, Mode.BUS, DEMO_BUS),
-    "bus_bods": lambda clock, config, data_dir: BodsTimetableSource(
+    "bus_bods": lambda clock, config, data_dir: BodsSource(
         clock, config["bods_gtfs_region"], data_dir, names=config.get("bus_service_names")),
 }
 def _eink(config: dict, data_dir: Path, preview: bool):

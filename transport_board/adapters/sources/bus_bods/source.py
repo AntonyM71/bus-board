@@ -1,31 +1,25 @@
 """Bus departures from the Bus Open Data Service (BODS) timetable. Scheduled times only.
 
 BODS publishes each region's timetable as one large GTFS zip (East Midlands is
-about 150 MB). Once a day a background thread downloads it, keeps the rows for
+about 200 MB). Once a day a background thread downloads it, keeps the rows for
 one stop and the next week, and writes them to a small JSON cache. Polls read
 the cache, so the board never waits on the download.
-
-Stage 2 (not built): live lateness from the BODS vehicle-position feed.
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 import threading
 import urllib.request
-import zipfile
-from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from transport_board.core.domain import Departure, Mode
 from transport_board.core.ports import Clock, SourceError
 
+from .timetable import DAYS_AHEAD, build_cache
+
 URL = "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{}/"
-WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-DAYS_AHEAD = 7  # how long a cache stays usable if downloads keep failing
 REFRESH_AFTER = timedelta(hours=24)
 RETRY_AFTER = timedelta(minutes=30)
 HORIZON = timedelta(hours=3)  # how far ahead get_departures looks
@@ -38,69 +32,7 @@ def _download(region: str, dest: Path) -> None:
             out.write(chunk)
 
 
-def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
-    """Extract one stop's calls for yesterday through DAYS_AHEAD from a GTFS zip."""
-    with zipfile.ZipFile(gtfs_zip) as z:
-
-        def rows(name):
-            return csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig"))
-
-        def stop_times(keep):
-            """Rows of stop_times.txt whose raw line passes `keep`, without parsing the rest."""
-            with z.open("stop_times.txt") as f:
-                header = next(csv.reader([f.readline().decode("utf-8-sig")]))
-                if header[0] != "trip_id":
-                    raise SourceError("unexpected stop_times.txt layout")
-                for line in f:
-                    if keep(line):
-                        yield dict(zip(header, next(csv.reader([line.decode("utf-8")]))))
-
-        # Pass 1: trips that pick up at this stop.
-        needle = stop_id.encode()
-        at_stop = {}  # trip_id -> (departure_time, stop_sequence)
-        for r in stop_times(lambda line: needle in line):
-            if r["stop_id"] == stop_id and r.get("pickup_type") != "1":
-                at_stop[r["trip_id"]] = (r["departure_time"], int(r["stop_sequence"]))
-        if not at_stop:
-            raise SourceError(f"stop {stop_id} has no departures in the timetable")
-
-        # Pass 2: where those trips call afterwards, for the destination filter.
-        wanted = {t.encode() for t in at_stop}
-        later_stops = defaultdict(list)
-        for r in stop_times(lambda line: line.split(b",", 1)[0] in wanted):
-            if int(r["stop_sequence"]) > at_stop[r["trip_id"]][1]:
-                later_stops[r["trip_id"]].append(r["stop_id"])
-
-        days = [today + timedelta(days=n) for n in range(-1, DAYS_AHEAD + 1)]
-        ymds = {d.strftime("%Y%m%d"): d for d in days}
-        running = defaultdict(set)  # service_id -> dates it runs
-        for r in rows("calendar.txt"):
-            for ymd, d in ymds.items():
-                if r[WEEKDAYS[d.weekday()]] == "1" and r["start_date"] <= ymd <= r["end_date"]:
-                    running[r["service_id"]].add(ymd)
-        for r in rows("calendar_dates.txt"):
-            if r["date"] in ymds:
-                change = running[r["service_id"]].add if r["exception_type"] == "1" else running[r["service_id"]].discard
-                change(r["date"])
-
-        agencies = {r["agency_id"]: r["agency_name"] for r in rows("agency.txt")}
-        routes = {r["route_id"]: r for r in rows("routes.txt")}
-        calls = []
-        for r in rows("trips.txt"):
-            if r["trip_id"] in at_stop and running[r["service_id"]]:
-                route = routes[r["route_id"]]
-                calls.append({
-                    "time": at_stop[r["trip_id"]][0],
-                    "dates": sorted(running[r["service_id"]]),
-                    "operator": agencies.get(route["agency_id"], ""),
-                    "service": route["route_long_name"] or route["route_short_name"],
-                    "destination": r.get("trip_headsign") or "",
-                    "calls_at": later_stops[r["trip_id"]],
-                })
-    return {"built": today.isoformat(), "stop": stop_id, "calls": calls}
-
-
-class BodsTimetableSource:
+class BodsSource:
     def __init__(self, clock: Clock, region: str, data_dir: Path, download=_download, names: dict | None = None):
         self._names = names or {}  # timetable route code -> the name on the side of the bus
         self._clock = clock

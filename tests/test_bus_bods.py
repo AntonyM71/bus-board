@@ -4,13 +4,18 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from transport_board.adapters.sources.bus_bods import BodsTimetableSource, build_cache
+from transport_board.adapters.sources.bus_bods import BodsSource, build_cache
 from transport_board.core.ports import SourceError
 
 # A made-up GTFS feed. STOP is in the middle of each trip; TOWN comes after it.
 WED = date(2026, 11, 11)
 GTFS = {
-    "agency.txt": 'agency_id,agency_name\nA1,"Example Buses"\n',
+    "agency.txt": 'agency_id,agency_name,agency_noc\nA1,"Example Buses",EXBU\n',
+    "stops.txt": (
+        "stop_id,stop_name,stop_lat,stop_lon\n"
+        "FAR,Far,52.0,-1.03\nBEFORE,Before,52.0,-1.0\nSTOP,Stop,52.0,-0.99\nTOWN,Town,52.0,-0.98\n"
+        "DEPOT,Depot,52.1,-0.98\nNOT_STOP,Elsewhere,53.0,-1.0\n"
+    ),
     "routes.txt": 'route_id,agency_id,route_short_name,route_long_name,route_type\nR1,A1,"X1","",3\n',
     "calendar.txt": (
         "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
@@ -30,9 +35,10 @@ GTFS = {
     ),
     "stop_times.txt": (
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type\n"
-        'T_DAY,11:50:00,11:50:00,BEFORE,0,"",0\n'
-        'T_DAY,12:10:00,12:10:00,STOP,1,"",0\n'
-        'T_DAY,12:30:00,12:30:00,TOWN,2,"",0\n'
+        'T_DAY,11:00:00,11:00:00,FAR,0,"",0\n'  # 70 min before STOP: outside the path window
+        'T_DAY,11:50:00,11:50:00,BEFORE,1,"",0\n'
+        'T_DAY,12:10:00,12:10:00,STOP,2,"",0\n'
+        'T_DAY,12:30:00,12:30:00,TOWN,3,"",0\n'
         'T_LATE,24:20:00,24:20:00,STOP,0,"",0\n'  # 00:20 the next morning
         'T_LATE,24:40:00,24:40:00,TOWN,1,"",0\n'
         'T_SAT,12:15:00,12:15:00,STOP,0,"",0\n'
@@ -77,7 +83,7 @@ class BusBods(unittest.TestCase):
 
         self.downloads, self.offline = [], False
         self.clock = Clock(now)
-        source = BodsTimetableSource(self.clock, "somewhere", self.dir, download)
+        source = BodsSource(self.clock, "somewhere", self.dir, download)
         # Let any background refresh finish before the temp folder is removed.
         self.addCleanup(lambda: [t.join() for t in source._threads.values()])
         return source
@@ -99,6 +105,14 @@ class BusBods(unittest.TestCase):
         self.assertIn("20261111", day["dates"])
         self.assertNotIn("20261112", day["dates"])  # calendar_dates removal
         self.assertNotIn("20261114", day["dates"])  # Saturday
+
+    def test_cache_v2_records_operator_origin_and_path(self):
+        cache = build_cache(self.zip, "STOP", WED)
+        self.assertEqual(cache["version"], 2)
+        day = {c["time"]: c for c in cache["calls"]}["12:10:00"]
+        self.assertEqual((day["noc"], day["origin"], day["origin_time"]), ("EXBU", "FAR", "11:00:00"))
+        self.assertEqual(day["path"], [[52.0, -1.0, "11:50:00"], [52.0, -0.99, "12:10:00"], [52.0, -0.98, "12:30:00"]])
+        self.assertEqual(day["at"], 1)
 
     def test_unknown_stop_is_an_error(self):
         with self.assertRaises(SourceError):
