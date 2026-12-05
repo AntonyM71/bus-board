@@ -1,0 +1,3 @@
+# Only the e-ink display needs these; the console display runs on the standard library alone.
+# On the Pi, deploy/setup.sh installs them instead (from apt, plus the driver with --no-deps).
+pillow>=10.1

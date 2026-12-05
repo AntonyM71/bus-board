@@ -1,0 +1,145 @@
+import tempfile
+import unittest
+import zipfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from transport_board.adapters.sources.bus_bods import BodsTimetableSource, build_cache
+from transport_board.core.ports import SourceError
+
+# A made-up GTFS feed. STOP is in the middle of each trip; TOWN comes after it.
+WED = date(2026, 11, 11)
+GTFS = {
+    "agency.txt": 'agency_id,agency_name\nA1,"Example Buses"\n',
+    "routes.txt": 'route_id,agency_id,route_short_name,route_long_name,route_type\nR1,A1,"X1","",3\n',
+    "calendar.txt": (
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+        "WEEKDAY,1,1,1,1,1,0,0,20260101,20271231\n"
+        "SATURDAY,0,0,0,0,0,1,0,20260101,20271231\n"
+        "EXPIRED,1,1,1,1,1,1,1,20250101,20251231\n"
+    ),
+    # Thursday the 12th is cancelled for WEEKDAY.
+    "calendar_dates.txt": "service_id,date,exception_type\nWEEKDAY,20261112,2\n",
+    "trips.txt": (
+        "route_id,service_id,trip_id,trip_headsign\n"
+        "R1,WEEKDAY,T_DAY,Town\n"
+        "R1,WEEKDAY,T_LATE,Town\n"
+        "R1,SATURDAY,T_SAT,Town\n"
+        "R1,EXPIRED,T_OLD,Town\n"
+        "R1,WEEKDAY,T_ELSEWHERE,Depot\n"
+    ),
+    "stop_times.txt": (
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type\n"
+        'T_DAY,11:50:00,11:50:00,BEFORE,0,"",0\n'
+        'T_DAY,12:10:00,12:10:00,STOP,1,"",0\n'
+        'T_DAY,12:30:00,12:30:00,TOWN,2,"",0\n'
+        'T_LATE,24:20:00,24:20:00,STOP,0,"",0\n'  # 00:20 the next morning
+        'T_LATE,24:40:00,24:40:00,TOWN,1,"",0\n'
+        'T_SAT,12:15:00,12:15:00,STOP,0,"",0\n'
+        'T_SAT,12:35:00,12:35:00,TOWN,1,"",0\n'
+        'T_OLD,12:20:00,12:20:00,STOP,0,"",0\n'
+        'T_OLD,12:40:00,12:40:00,TOWN,1,"",0\n'
+        'T_ELSEWHERE,12:05:00,12:05:00,STOP,0,"",1\n'  # set-down only: cannot board
+        'T_ELSEWHERE,12:25:00,12:25:00,DEPOT,1,"",0\n'
+        'T_OTHER,12:00:00,12:00:00,NOT_STOP,0,"",0\n'
+    ),
+}
+
+
+class Clock:
+    def __init__(self, now):
+        self.value = now
+
+    def now(self):
+        return self.value
+
+
+def at(day, hour, minute):
+    return datetime(2026, 11, day, hour, minute, tzinfo=timezone.utc)
+
+
+class BusBods(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.zip = self.dir / "gtfs.zip"
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for name, text in GTFS.items():
+                z.writestr(name, text)
+
+    def source(self, now):
+        def download(region, dest):
+            self.downloads.append(region)
+            if self.offline:
+                raise OSError("no network")
+            dest.write_bytes(self.zip.read_bytes())
+
+        self.downloads, self.offline = [], False
+        self.clock = Clock(now)
+        source = BodsTimetableSource(self.clock, "somewhere", self.dir, download)
+        # Let any background refresh finish before the temp folder is removed.
+        self.addCleanup(lambda: [t.join() for t in source._threads.values()])
+        return source
+
+    def departures(self, source):
+        """Poll until the background download has finished."""
+        try:
+            return source.get_departures("STOP")
+        except SourceError:
+            source._threads["STOP"].join()
+            return source.get_departures("STOP")
+
+    def test_build_cache_keeps_boardable_trips_that_still_run(self):
+        calls = {c["time"]: c for c in build_cache(self.zip, "STOP", WED)["calls"]}
+        self.assertEqual(sorted(calls), ["12:10:00", "12:15:00", "24:20:00"])  # not expired, not set-down only
+        day = calls["12:10:00"]
+        self.assertEqual((day["operator"], day["service"], day["destination"]), ("Example Buses", "X1", "Town"))
+        self.assertEqual(day["calls_at"], ["TOWN"])  # only stops after ours
+        self.assertIn("20261111", day["dates"])
+        self.assertNotIn("20261112", day["dates"])  # calendar_dates removal
+        self.assertNotIn("20261114", day["dates"])  # Saturday
+
+    def test_unknown_stop_is_an_error(self):
+        with self.assertRaises(SourceError):
+            build_cache(self.zip, "NOWHERE", WED)
+
+    def test_first_poll_reports_downloading_then_serves_scheduled_departures(self):
+        source = self.source(at(11, 12, 0))
+        with self.assertRaisesRegex(SourceError, "downloading"):
+            source.get_departures("STOP")
+        (d,) = self.departures(source)
+        self.assertEqual(d.scheduled, at(11, 12, 10))
+        self.assertIsNone(d.expected)  # timetable only: the core shows SCHEDULED_ONLY
+        self.assertEqual(d.calls_at, frozenset({"TOWN"}))
+
+    def test_after_midnight_trip_belongs_to_the_previous_service_day(self):
+        source = self.source(at(11, 23, 30))
+        self.departures(source)
+        self.clock.value = at(12, 0, 5)  # Thursday: WEEKDAY is cancelled, but Wednesday's 24:20 still runs
+        (d,) = source.get_departures("STOP")
+        self.assertEqual(d.scheduled, at(12, 0, 20))
+
+    def test_cache_is_reused_across_restarts_and_survives_failed_refreshes_for_a_week(self):
+        self.departures(self.source(at(11, 12, 0)))
+
+        source = self.source(at(11, 12, 5))  # restart, same day
+        self.assertEqual(len(source.get_departures("STOP")), 1)
+        self.assertEqual(self.downloads, [])
+
+        self.offline = True
+        self.clock.value = at(13, 12, 0)  # two days on: refresh is due but fails
+        self.assertEqual(len(self.departures(source)), 1)  # Friday's 12:10, from the old cache
+        self.assertEqual(self.downloads, ["somewhere"])
+        source.get_departures("STOP")
+        self.assertEqual(len(self.downloads), 1)  # no retry storm
+
+        self.clock.value = at(19, 12, 0)  # eight days on: nothing trustworthy left
+        with self.assertRaisesRegex(SourceError, "download failed"):
+            source.get_departures("STOP")
+            source._threads["STOP"].join()
+            source.get_departures("STOP")
+
+
+if __name__ == "__main__":
+    unittest.main()

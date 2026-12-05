@@ -1,0 +1,5 @@
+__pycache__/
+config.toml
+walk_cache.json
+timetable_*
+eink_preview.png
