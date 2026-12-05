@@ -81,7 +81,8 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
     config_path = data_dir / "config.toml"
     part = data_dir / "timetable_download.zip.part"
     # Only files this run makes, and only if new: data_dir may be shared with a running board.
-    made = [p for p in (part, data_dir / "walk_cache.json") if not p.exists()]
+    # The .part is the wizard's alone, so it always goes, even one a killed run left.
+    made = [p for p in [data_dir / "walk_cache.json"] if not p.exists()]
     done = False
     try:
         old_key = ""
@@ -176,6 +177,7 @@ def run(prompts: Prompts, data_dir: Path, today: date, *,
         prompts.say("Cancelled, nothing written.")
         return False
     finally:
-        for p in made:
-            if p == part or not done:
+        part.unlink(missing_ok=True)
+        if not done:
+            for p in made:
                 p.unlink(missing_ok=True)

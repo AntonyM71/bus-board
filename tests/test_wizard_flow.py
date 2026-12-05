@@ -153,6 +153,13 @@ class WizardFlowTest(unittest.TestCase):
         self.assertEqual(list(self.dir.iterdir()), [])
         self.assertIn("Cancelled, nothing written.", prompts.said)
 
+    def test_stale_download_part_is_removed(self):
+        for answers in (HAPPY, HAPPY[:4] + [KeyboardInterrupt()]):
+            with self.subTest(finished=answers is HAPPY):
+                (self.dir / "timetable_download.zip.part").write_bytes(b"left by a killed run")
+                self.go(answers)
+                self.assertFalse((self.dir / "timetable_download.zip.part").exists())
+
     def test_ctrl_d_cancels_too(self):
         ok, prompts = self.go(HAPPY[:4] + [EOFError()])
         self.assertFalse(ok)
