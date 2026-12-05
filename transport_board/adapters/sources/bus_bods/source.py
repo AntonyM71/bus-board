@@ -16,6 +16,7 @@ import sys
 import threading
 import urllib.request
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -39,11 +40,16 @@ BBOX_MARGIN = 0.01  # degrees, about 1 km
 UPSTREAM_SLACK = timedelta(minutes=5)  # extra route covered, for buses running late
 
 
-def _download(region: str, dest: Path) -> None:
+def _download(region: str, dest: Path, progress: Callable[[int, int | None], None] | None = None) -> None:
     request = urllib.request.Request(URL.format(region), headers={"User-Agent": "transport-board"})
     with urllib.request.urlopen(request, timeout=60) as response, open(dest, "wb") as out:
+        total = response.headers.get("Content-Length")
+        done = 0
         while chunk := response.read(1 << 20):
             out.write(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, int(total) if total else None)
 
 
 def _fetch_siri(bbox: tuple[float, float, float, float], api_key: str) -> bytes:
