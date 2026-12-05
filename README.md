@@ -55,13 +55,22 @@ Copy `config.example.toml` to `config.toml` to change settings.
     `config.toml` with everything else. On the Pi, make it readable only by
     the service user.
 12. **Bus times come from the BODS timetable, cached per stop.** The
-    `bus_bods` source downloads the region's GTFS zip (about 150 MB) in a
+    `bus_bods` source downloads the region's GTFS zip (about 200 MB) in a
     background thread once a day, keeps one stop's calls for the coming week
     in `timetable_<stop>.json`, and answers polls from that. The board never
     waits on the download, and a failed download leaves up to a week of
-    timetable to run on. Times are scheduled only; BODS has no stop
-    predictions, so live lateness has to be derived from its vehicle
-    positions (not built yet).
+    timetable to run on.
+
+    BODS has no stop predictions, so live times are derived from its vehicle
+    positions (SIRI-VM). A live bus is matched to a timetabled trip by
+    operator and the time it left its first stop (the feed's own journey
+    numbers don't match the timetable's), placed on the trip's last 45
+    minutes of route, and assumed to stay as late as it is now. Positions
+    more than 300 m off the route or more than 5 minutes old are ignored,
+    and an ambiguous match is left as a timetable time. To go easy on the
+    API, live data is fetched only while a bus's leave-by time is within
+    `live_window_minutes` (or a bus is already being followed), at most once
+    a minute, backing off up to 15 minutes after errors.
 13. **The first real display is e-ink, not a browser.** The target is a Pi
     Zero, which has too little memory for Chromium. `display = "eink"` drives
     a Waveshare 2.13" e-Paper HAT V4 (250x122, black and white). It redraws
@@ -101,6 +110,6 @@ routing.openstreetmap.de; leave it out to keep everything local.
 
 ## Not built yet
 
-Live bus lateness, the rail adapter (on hold), the web kiosk display (on hold), disruption messages,
+The rail adapter (on hold), the web kiosk display (on hold), disruption messages,
 per-source poll intervals, night dimming, Pi deployment. Search the code for
 `ponytail:` to find each deliberate shortcut and when to revisit it.

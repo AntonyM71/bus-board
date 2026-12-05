@@ -20,12 +20,16 @@ from transport_board.core.board_service import BoardService, Feed, Settings
 from transport_board.core.domain import Mode
 
 # A new adapter is one file plus one line here; config picks by name.
+# live_lead: how far ahead a bus is due when live data starts to matter (walk + buffer + live window).
 SOURCES = {
-    "fake_rail": lambda clock, config, data_dir: FakeSource(clock, Mode.TRAIN, DEMO_RAIL),
-    "fake_bus": lambda clock, config, data_dir: FakeSource(clock, Mode.BUS, DEMO_BUS),
-    "bus_bods": lambda clock, config, data_dir: BodsSource(
-        clock, config["bods_gtfs_region"], data_dir, names=config.get("bus_service_names")),
+    "fake_rail": lambda clock, config, data_dir, live_lead: FakeSource(clock, Mode.TRAIN, DEMO_RAIL),
+    "fake_bus": lambda clock, config, data_dir, live_lead: FakeSource(clock, Mode.BUS, DEMO_BUS),
+    "bus_bods": lambda clock, config, data_dir, live_lead: BodsSource(
+        clock, config["bods_gtfs_region"], data_dir, names=config.get("bus_service_names"),
+        api_key=config.get("bods_api_key") or None, live_lead=live_lead),
 }
+
+
 def _eink(config: dict, data_dir: Path, preview: bool):
     # Imported here so the console display runs without Pillow installed.
     from transport_board.adapters.displays.eink import EinkDisplay, PngPreview, WavesharePanel
@@ -56,14 +60,16 @@ def _walk(config: dict, feed: dict, cache_file: Path) -> timedelta:
 def build(config: dict, data_dir: Path) -> BoardService:
     """data_dir holds the caches (walk time, timetable); it is the config file's folder."""
     clock = SystemClock()
-    feeds = [
-        Feed(f["name"], SOURCES[f["source"]](clock, config, data_dir), f["origin"],
-             _walk(config, f, data_dir / "walk_cache.json"))
-        for f in config["feeds"]
-    ]
+    buffer = timedelta(minutes=config["buffer_minutes"])
+    live_window = timedelta(minutes=config.get("live_window_minutes", 5))
+    feeds = []
+    for f in config["feeds"]:
+        walk = _walk(config, f, data_dir / "walk_cache.json")
+        source = SOURCES[f["source"]](clock, config, data_dir, walk + buffer + live_window)
+        feeds.append(Feed(f["name"], source, f["origin"], walk))
     settings = Settings(
         destinations=frozenset(config["destinations"]),
-        buffer=timedelta(minutes=config["buffer_minutes"]),
+        buffer=buffer,
         go_now_window=timedelta(minutes=config["go_now_minutes"]),
         stale_after=timedelta(minutes=config["stale_after_minutes"]),
     )

@@ -13,9 +13,10 @@ display = "console"      # console | eink (Waveshare 2.13" V4 on a Pi) | eink_pr
 # eink_rotate = true             # if the panel is mounted upside down
 
 # API keys live in config.toml, which is git-ignored. Never put a real key in this example file.
-bods_api_key = ""        # not needed yet: the timetable download is open; live bus data will use it
+bods_api_key = ""        # live bus positions; leave empty for timetable times only
+live_window_minutes = 5  # fetch live data for buses whose leave-by is this close
 
-# Which regional timetable the bus_bods source downloads (about 150 MB, once a day).
+# Which regional timetable the bus_bods source downloads (about 200 MB, once a day).
 # Region names are listed on the BODS "download all timetable data" page.
 bods_gtfs_region = "east_midlands"
 
@@ -36,7 +37,7 @@ walk_minutes = 10        # PLACEHOLDER
 
 [[feeds]]
 name = "bus"
-source = "fake_bus"      # fake_bus | bus_bods (scheduled times from the BODS timetable)
+source = "fake_bus"      # fake_bus | bus_bods (BODS timetable, live times with bods_api_key)
 origin = "ATCO-TBC"      # PLACEHOLDER: your stop's ATCO code, from the NaPTAN dataset
 # location = [52.0010, -1.0010]   # the stop's coordinates, also in NaPTAN
 walk_minutes = 3         # PLACEHOLDER
