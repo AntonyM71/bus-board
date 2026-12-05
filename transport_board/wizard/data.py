@@ -14,19 +14,7 @@ from pathlib import Path
 
 from transport_board.adapters.sources.bus_bods.timetable import DAYS_AHEAD, running_services
 
-REGIONS = {
-    "north_east": "North East",
-    "north_west": "North West",
-    "yorkshire": "Yorkshire and the Humber",
-    "east_midlands": "East Midlands",
-    "west_midlands": "West Midlands",
-    "east_anglia": "East of England",
-    "south_east": "South East",
-    "south_west": "South West",
-    "london": "London",
-}
-_BY_LABEL = {label.lower(): name for name, label in REGIONS.items()}
-_BY_LABEL["greater london"] = "london"
+from .regions import REGIONS, region_for
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 
@@ -45,17 +33,13 @@ def _get_json(url: str):
         return json.load(response)
 
 
-def region_for(state_district: str | None) -> str | None:
-    return _BY_LABEL.get((state_district or "").lower())
-
-
 def geocode(query: str, fetch_json=_get_json) -> list[Place]:
     params = urllib.parse.urlencode({
         "q": query, "format": "json", "addressdetails": 1, "limit": 5, "countrycodes": "gb",
     })
     return [
         Place(r["display_name"], float(r["lat"]), float(r["lon"]),
-              region_for(r["address"].get("state_district")))
+              region_for(r["address"]))
         for r in fetch_json(f"{NOMINATIM}?{params}")
         if r.get("address", {}).get("state") == "England"
     ]
