@@ -5,11 +5,41 @@ time at the stop is derived by placing the bus on its timetabled path.
 """
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 
 NS = {"s": "http://www.siri.org.uk/siri"}
+MAX_OFF_ROUTE_M = 300
+
+
+def expected_at_stop(path: list[tuple[float, float, datetime]], at: int,
+                     lat: float, lon: float, recorded_at: datetime) -> datetime | None:
+    """When the bus at (lat, lon) should reach path[at], assuming it stays as late as it is now.
+
+    None if the position is more than MAX_OFF_ROUTE_M from every path segment.
+    A bus already past the stop gets a time before recorded_at.
+    """
+    # ponytail: flat-earth metres around the bus; fine over a few kilometres.
+    kx = math.cos(math.radians(lat)) * 111320
+
+    def xy(p_lat, p_lon):
+        return (p_lon - lon) * kx, (p_lat - lat) * 110540
+
+    best = None  # (distance, scheduled time at the nearest point)
+    segments = list(zip(path, path[1:])) or [(path[0], path[0])]
+    for (a_lat, a_lon, a_t), (b_lat, b_lon, b_t) in segments:
+        (ax, ay), (bx, by) = xy(a_lat, a_lon), xy(b_lat, b_lon)
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        f = 0.0 if length2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / length2))
+        distance = math.hypot(ax + f * dx, ay + f * dy)  # the bus is at the origin
+        if best is None or distance < best[0]:
+            best = (distance, a_t + (b_t - a_t) * f)
+    if best is None or best[0] > MAX_OFF_ROUTE_M:
+        return None
+    return path[at][2] + (recorded_at - best[1])
 
 
 @dataclass(frozen=True)

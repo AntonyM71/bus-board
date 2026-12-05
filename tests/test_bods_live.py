@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from transport_board.adapters.sources.bus_bods.live import parse_siri_vm
+from transport_board.adapters.sources.bus_bods.live import expected_at_stop, parse_siri_vm
 
 
 def activity(noc="EXBU", origin_ref="FAR", origin_aimed="2026-11-11T11:00:00+00:00",
@@ -56,6 +56,38 @@ class ParseSiriVm(unittest.TestCase):
         for r in reports:
             self.assertIsNotNone(r.recorded_at.tzinfo)
             self.assertTrue(49 < r.lat < 61 and -8 < r.lon < 2)
+
+
+def T(h, m):
+    return datetime(2026, 11, 11, h, m, tzinfo=timezone.utc)
+
+
+# BEFORE, STOP, TOWN along a line of latitude, about 685 m apart; STOP is at index 1.
+PATH = [(52.0, -1.0, T(11, 50)), (52.0, -0.99, T(12, 10)), (52.0, -0.98, T(12, 30))]
+
+
+class ExpectedAtStop(unittest.TestCase):
+    def assertNear(self, got, want):
+        self.assertIsNotNone(got)
+        self.assertLess(abs((got - want).total_seconds()), 5)
+
+    def test_late_vehicle_halfway_to_stop(self):
+        self.assertNear(expected_at_stop(PATH, 1, 52.0, -0.995, T(12, 5)), T(12, 15))
+
+    def test_on_time_at_first_path_stop(self):
+        self.assertNear(expected_at_stop(PATH, 1, 52.0, -1.0, T(11, 50)), T(12, 10))
+
+    def test_early_vehicle_gives_earlier_time(self):
+        self.assertNear(expected_at_stop(PATH, 1, 52.0, -0.995, T(11, 55)), T(12, 5))
+
+    def test_vehicle_past_stop_gives_time_before_report(self):
+        self.assertLess(expected_at_stop(PATH, 1, 52.0, -0.985, T(12, 25)), T(12, 25))
+
+    def test_off_route_vehicle_is_rejected(self):
+        self.assertIsNone(expected_at_stop(PATH, 1, 52.0036, -0.995, T(12, 5)))  # about 400 m north
+
+    def test_vehicle_before_path_start_is_rejected(self):
+        self.assertIsNone(expected_at_stop(PATH, 1, 52.0, -1.03, T(11, 30)))  # about 2 km west
 
 
 if __name__ == "__main__":
