@@ -1,16 +1,18 @@
 # Transport departure board
 
-Live bus and train departures from Long Eaton, with a leave-by time for each.
+Live bus departures with a leave-by time for each, on a small e-ink panel.
+
+Set one up: see [docs/setup-guide.md](docs/setup-guide.md).
 
 ## Run
 
 Needs Python 3.11+. The console display needs nothing else; the e-ink display needs `requirements.txt`.
 
-    python -m transport_board.main            # demo board from fake data, refreshing
-    python -m transport_board.main --once     # print one board and exit
+    python -m transport_board.main demo.toml          # demo board from fake data, refreshing
+    python -m transport_board.main demo.toml --once   # print one board and exit
     python -m unittest discover tests         # tests, including the import-rule check
 
-Copy `config.example.toml` to `config.toml` to change settings.
+The setup wizard writes `config.toml` for your own stop; `config.example.toml` shows what it holds.
 
 ## Layout
 
@@ -81,26 +83,7 @@ Copy `config.example.toml` to `config.toml` to change settings.
 
 ## Setting up the Pi
 
-Not yet tried on real hardware.
-
-1. **SD card.** In Raspberry Pi Imager choose your Pi model, then Raspberry Pi
-   OS Lite (no desktop). In the customisation step set a hostname (say
-   `busboard`), a username and password, your Wi-Fi, the timezone
-   `Europe/London`, and turn on SSH. A Zero W only sees 2.4 GHz Wi-Fi.
-2. **First boot.** Fit the e-ink HAT, insert the card, power on and give it a
-   few minutes. From the PC: `ssh <username>@busboard.local`.
-3. **Copy the project** from the PC (PowerShell, in the project folder):
-
-       ssh <username>@busboard.local mkdir -p bus-board
-       scp -r transport_board deploy config.toml <username>@busboard.local:bus-board/
-
-   In the copied `config.toml`, set `display = "eink"`.
-4. **Install and start**, on the Pi: `cd bus-board && sh deploy/setup.sh`.
-   It installs the libraries, enables SPI, and runs the board as a systemd
-   service that starts on boot and restarts if it crashes.
-
-The first timetable download takes a while on a Zero; the screen shows the
-board once it finishes. Logs: `journalctl -u bus-board -f`.
+See [docs/setup-guide.md](docs/setup-guide.md).
 
 ## Privacy
 

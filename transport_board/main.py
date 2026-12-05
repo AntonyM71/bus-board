@@ -77,7 +77,7 @@ def build(config: dict, data_dir: Path) -> BoardService:
 
 
 def main(argv: list[str] | None = None) -> None:
-    default = "config.toml" if Path("config.toml").exists() else "config.example.toml"
+    default = "config.toml" if Path("config.toml").exists() else "demo.toml"
     parser = argparse.ArgumentParser()
     parser.add_argument("config", nargs="?", default=default)
     parser.add_argument("--once", action="store_true", help="show one board and exit")

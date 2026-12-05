@@ -1,23 +1,22 @@
-# Copy to config.toml (git-ignored) and edit. Everything household-specific lives here.
-# Values marked PLACEHOLDER are open questions; confirm before deploying.
+# The setup wizard writes config.toml for you (python -m transport_board.wizard).
+# This file shows what it contains. config.toml is git-ignored; never put a real key here.
+# Rail is on hold: only the bus source is available for real use.
 
-# Codes that count as "into town": rail CRS codes and bus stop ATCO codes.
-destinations = ["NOT", "DBY", "fake-bus-nottingham"]  # PLACEHOLDER: Nottingham, Derby or both?
+# Stop codes the board shows buses to: the stops your chosen destinations call at.
+destinations = ["ATCO-CODE"]  # placeholder
 
-buffer_minutes = 2       # PLACEHOLDER
-go_now_minutes = 2       # PLACEHOLDER
+buffer_minutes = 2       # minutes to spare at the stop
+go_now_minutes = 2
 stale_after_minutes = 3
 poll_seconds = 30
 display = "console"      # console | eink (Waveshare 2.13" V4 on a Pi) | eink_preview (writes eink_preview.png)
 # eink_full_refresh_every = 60   # partial updates between full, ghost-clearing refreshes
 # eink_rotate = true             # if the panel is mounted upside down
 
-# API keys live in config.toml, which is git-ignored. Never put a real key in this example file.
 bods_api_key = ""        # live bus positions; leave empty for timetable times only
 live_window_minutes = 5  # fetch live data for buses whose leave-by is this close
 
 # Which regional timetable the bus_bods source downloads (about 200 MB, once a day).
-# Region names are listed on the BODS "download all timetable data" page.
 bods_gtfs_region = "east_midlands"
 
 # Optional: the timetable's route codes are often terse. Map them to friendlier names.
@@ -30,14 +29,8 @@ bods_gtfs_region = "east_midlands"
 # home = [52.0000, -1.0000]
 
 [[feeds]]
-name = "train"
-source = "fake_rail"     # fake_rail
-origin = "LGE"           # believed to be Long Eaton's CRS code; confirm against the feed
-walk_minutes = 10        # PLACEHOLDER
-
-[[feeds]]
 name = "bus"
-source = "fake_bus"      # fake_bus | bus_bods (BODS timetable, live times with bods_api_key)
-origin = "ATCO-TBC"      # PLACEHOLDER: your stop's ATCO code, from the NaPTAN dataset
+source = "bus_bods"      # BODS timetable, live times with bods_api_key
+origin = "ATCO-CODE"     # your stop's ATCO code, from the NaPTAN dataset
 # location = [52.0010, -1.0010]   # the stop's coordinates, also in NaPTAN
-walk_minutes = 3         # PLACEHOLDER
+walk_minutes = 3

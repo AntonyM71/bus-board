@@ -45,12 +45,12 @@ class EndToEnd(unittest.TestCase):
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            main([str(ROOT / "config.example.toml"), "--once"])
+            main([str(ROOT / "demo.toml"), "--once"])
         text = out.getvalue()
         self.assertIn("for the", text)  # a headline was chosen
-        self.assertIn("indigo", text)
+        self.assertIn("X1", text)
         self.assertIn("CANCELLED", text)
-        self.assertNotIn("Leicester", text)  # not a configured destination
+        self.assertNotIn("Airport", text)  # not a configured destination
 
 
 if __name__ == "__main__":

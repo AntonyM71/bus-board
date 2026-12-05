@@ -16,8 +16,8 @@ def mins(n):
 def dep(sched, delay=0, **kw):
     """delay=None means no live data."""
     expected = None if delay is None else mins(sched + delay)
-    kw.setdefault("calls_at", frozenset({"NOT"}))
-    return Departure(Mode.TRAIN, "EMR", "svc", "Nottingham", scheduled=mins(sched), expected=expected, **kw)
+    kw.setdefault("calls_at", frozenset({"CTR"}))
+    return Departure(Mode.TRAIN, "Example Rail", "svc", "City Centre", scheduled=mins(sched), expected=expected, **kw)
 
 
 class FakeClock:
@@ -45,7 +45,7 @@ class Recorder:
 
 def board(*departures):
     clock, source, display = FakeClock(), StubSource(list(departures)), Recorder()
-    service = BoardService([Feed("train", source, "LGE", WALK)], display, clock, Settings(frozenset({"NOT"})))
+    service = BoardService([Feed("train", source, "ORIGIN", WALK)], display, clock, Settings(frozenset({"CTR"})))
     return service, clock, source
 
 
@@ -92,7 +92,7 @@ class RowStates(unittest.TestCase):
         service, clock, source = board()
         clock.now_value = datetime(2026, 11, 11, 23, 50, tzinfo=timezone.utc)
         after_midnight = datetime(2026, 11, 12, 0, 10, tzinfo=timezone.utc)
-        source.departures = [Departure(Mode.TRAIN, "EMR", "svc", "Nottingham", frozenset({"NOT"}), after_midnight)]
+        source.departures = [Departure(Mode.TRAIN, "Example Rail", "svc", "City Centre", frozenset({"CTR"}), after_midnight)]
         (row,) = service.refresh().rows
         self.assertEqual(row.state, RowState.SCHEDULED_ONLY)
         self.assertEqual(row.leave_by, datetime(2026, 11, 12, 0, 3, tzinfo=timezone.utc))
@@ -102,7 +102,7 @@ class Selection(unittest.TestCase):
     def test_filters_sorts_and_picks_headline(self):
         service, _, _ = board(
             dep(40),
-            dep(30, calls_at=frozenset({"LEI"})),  # wrong destination
+            dep(30, calls_at=frozenset({"APT"})),  # wrong destination
             dep(-1),  # departed
             dep(20, cancelled=True),
             dep(6),  # missed

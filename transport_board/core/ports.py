@@ -33,5 +33,5 @@ class BoardCommands(Protocol):
     """Driving. What input adapters (touch, keyboard) may ask the core to do."""
 
     # ponytail: refresh only. Add switch_destination once the owner answers
-    # "Nottingham, Derby or both" and there is something to switch between.
+    # "City Centre, Airport or both" and there is something to switch between.
     def refresh(self) -> BoardSnapshot: ...
