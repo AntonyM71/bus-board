@@ -4,7 +4,8 @@ import zipfile
 from pathlib import Path
 
 from tests.test_bus_bods import GTFS, WED
-from transport_board.wizard.data import Place, geocode, nearby_stops, region_for
+from transport_board.wizard.data import (
+    Destination, Place, destination_stops, destinations, geocode, nearby_stops, region_for)
 
 
 class WizardDataTest(unittest.TestCase):
@@ -69,3 +70,29 @@ class WizardDataTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def c(headsign, service, calls_at, dates=("20261111",)):
+    return {"destination": headsign, "service": service, "calls_at": calls_at, "dates": list(dates)}
+
+
+class DestinationsTest(unittest.TestCase):
+    def test_destinations_counts_busiest_day(self):
+        cache = {"calls": [c("City Centre", "X1", ["A", "CC"]), c("City Centre", "X2", ["CC"]),
+                           c("City Centre", "X1", ["A", "CC"], dates=("20261112",)), c("Airport", "X1", ["A", "AP"])]}
+        self.assertEqual(destinations(cache), [Destination("City Centre", ("X1", "X2"), 2), Destination("Airport", ("X1",), 1)])
+
+    def test_destination_stops_uses_stops_only_picked_buses_reach(self):
+        cache = {"calls": [c("City Centre", "X1", ["A", "CC"]), c("Airport", "X1", ["A", "AP"])]}
+        self.assertEqual(destination_stops(cache, {"City Centre"}), (["CC"], False))
+        self.assertEqual(destination_stops(cache, {"Airport"}), (["AP"], False))
+
+    def test_destination_stops_falls_back_to_final_stop_and_warns(self):
+        # Every stop the City Centre bus reaches, the Airport bus reaches too.
+        cache = {"calls": [c("City Centre", "X1", ["A", "CC"]), c("Airport", "X1", ["A", "CC", "AP"])]}
+        self.assertEqual(destination_stops(cache, {"City Centre"}), (["CC"], True))
+
+    def test_destination_stops_covers_short_trips(self):
+        cache = {"calls": [c("City Centre", "X1", ["A", "CC"]), c("City Centre", "X1", ["A"]),
+                           c("Airport", "X2", ["B", "AP"])]}
+        self.assertEqual(destination_stops(cache, {"City Centre"}), (["A"], False))

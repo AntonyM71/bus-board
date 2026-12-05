@@ -7,6 +7,7 @@ import re
 import urllib.parse
 import urllib.request
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -116,3 +117,41 @@ def nearby_stops(gtfs_zip: Path, lat: float, lon: float, radius_m: int, today: d
         for stop_id, (d, r) in sorted(near.items(), key=lambda kv: kv[1][0])
         if stop_id in services
     ][:limit]
+
+
+@dataclass(frozen=True)
+class Destination:
+    headsign: str
+    services: tuple[str, ...]
+    per_day: int  # most calls with this headsign on any single date in the cache
+
+
+def destinations(cache: dict) -> list[Destination]:
+    """Headsigns in the timetable, busiest first."""
+    services: dict[str, set[str]] = {}
+    days: dict[str, Counter] = {}
+    for call in cache["calls"]:
+        head = call["destination"]
+        services.setdefault(head, set()).add(call["service"])
+        days.setdefault(head, Counter()).update(call["dates"])
+    found = [Destination(h, tuple(sorted(services[h])), max(days[h].values(), default=0)) for h in services]
+    return sorted(found, key=lambda d: (-d.per_day, d.headsign))
+
+
+def destination_stops(cache: dict, picked: set[str]) -> tuple[list[str], bool]:
+    """Stop ids that tell the picked headsigns apart from the rest; warn if a final stop had to stand in."""
+    mine = [c for c in cache["calls"] if c["destination"] in picked]
+    others = {s for c in cache["calls"] if c["destination"] not in picked for s in c["calls_at"]}
+    candidates = {s for c in mine for s in c["calls_at"]} - others
+    chosen: set[str] = set()
+    uncovered = mine
+    while True:
+        best = max(sorted(candidates), key=lambda s: sum(s in c["calls_at"] for c in uncovered), default=None)
+        if best is None or not any(best in c["calls_at"] for c in uncovered):
+            break
+        chosen.add(best)
+        uncovered = [c for c in uncovered if best not in c["calls_at"]]
+    for call in uncovered:
+        if call["calls_at"]:
+            chosen.add(call["calls_at"][-1])
+    return sorted(chosen), bool(uncovered)
