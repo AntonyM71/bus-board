@@ -1,19 +1,20 @@
 # Transport departure board
 
-Live bus departures with a leave-by time for each, on a small e-ink panel.
+A small e-ink panel that lists the next buses and when to leave home for each.
 
-Set one up: see [docs/setup-guide.md](docs/setup-guide.md).
+To build one, follow the [setup guide](docs/setup-guide.md).
 
 ## Run
 
-Needs Python 3.11+. The board with the console display needs nothing else; the e-ink display and the
-setup wizard need `requirements.txt`.
+The board needs Python 3.11+. With the console display it needs nothing else;
+the e-ink display and the setup wizard need the packages in `requirements.txt`.
 
     python -m transport_board.main demo.toml          # demo board from fake data, refreshing
     python -m transport_board.main demo.toml --once   # print one board and exit
-    python -m unittest discover tests         # tests, including the import-rule check
+    python -m unittest discover tests                 # tests, including the import-rule check
 
-The setup wizard writes `config.toml` for your own stop; `config.example.toml` shows what it holds.
+The setup wizard writes `config.toml` for your own stop. `config.example.toml`
+shows every setting.
 
 ## Layout
 
@@ -23,26 +24,20 @@ The setup wizard writes `config.toml` for your own stop; `config.example.toml` s
       main.py      composition root: the only place adapters are named
     tests/
 
-## Architectural decisions
-
-See [docs/adr/](docs/adr/README.md): one record per decision.
-
-## Setting up the Pi
-
-See [docs/setup-guide.md](docs/setup-guide.md).
+The [decision records](docs/adr/README.md) explain why it is built this way.
 
 ## Privacy
 
-`config.toml`, `walk_cache.json` and `timetable_*.json` hold your home, stop
-and API keys and are git-ignored. Setting `home` sends those coordinates to
-routing.openstreetmap.de; leave it out to keep everything local.
+`config.toml`, `walk_cache.json` and `timetable_*.json` hold your home, your
+stop and your API keys. Git ignores all three.
 
-The setup wizard sends the address or postcode you type to OpenStreetMap
-(nominatim.openstreetmap.org) to find where it is, and your home and stop
-coordinates to routing.openstreetmap.de to guess the walk time.
+If you set `home`, the board sends your home and stop coordinates to
+routing.openstreetmap.de to time the walk; leave it out to keep everything local. The setup wizard sends the
+address or postcode you type to nominatim.openstreetmap.org to find it, and
+your home and stop coordinates to routing.openstreetmap.de to guess the walk.
 
 ## Not built yet
 
-The rail adapter (on hold), the web kiosk display (on hold), disruption messages,
-per-source poll intervals, night dimming. Search the code for
-`ponytail:` to find each deliberate shortcut and when to revisit it.
+Rail times and the web kiosk display (both on hold), disruption messages,
+per-source poll intervals and night dimming. Each deliberate shortcut in the
+code carries a `ponytail:` comment saying when to revisit it.
