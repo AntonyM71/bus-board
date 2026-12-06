@@ -13,16 +13,16 @@ from transport_board.core.ports import Clock
 # (minutes from start, delay in minutes or None for no live data, cancelled,
 #  operator, service, destination, calls_at, platform)
 DEMO_RAIL = [
-    (9, 0, False, "EMR", "Nottingham", "Nottingham", {"NOT"}, "1"),
-    (14, 6, False, "CrossCountry", "Nottingham", "Nottingham", {"NOT"}, "1"),
-    (20, 0, False, "EMR", "Leicester", "Leicester", {"LEI"}, "2"),  # filtered out
-    (31, 0, True, "EMR", "Matlock", "Derby", {"DBY"}, "2"),
-    (44, 0, False, "EMR", "Newark Castle", "Nottingham", {"NOT"}, "1"),
+    (9, 0, False, "Example Rail", "City Centre", "City Centre", {"CTR"}, "1"),
+    (14, 6, False, "Example Rail", "City Centre", "City Centre", {"CTR"}, "1"),
+    (20, 0, False, "Example Rail", "Airport", "Airport", {"APT"}, "2"),  # filtered out
+    (31, 0, True, "Example Rail", "Riverside", "Riverside", {"RVS"}, "2"),
+    (44, 0, False, "Example Rail", "City Centre", "City Centre", {"CTR"}, "1"),
 ]
 DEMO_BUS = [
-    (6, 0, False, "trentbarton", "indigo", "Nottingham", {"fake-bus-nottingham"}, None),
-    (16, 3, False, "trentbarton", "indigo", "Nottingham", {"fake-bus-nottingham"}, None),
-    (26, None, False, "trentbarton", "skylink", "Nottingham", {"fake-bus-nottingham"}, None),
+    (6, 0, False, "Example Buses", "X1", "City Centre", {"fake-bus-centre"}, None),
+    (16, 3, False, "Example Buses", "X1", "City Centre", {"fake-bus-centre"}, None),
+    (26, None, False, "Example Buses", "X2", "City Centre", {"fake-bus-centre"}, None),
 ]
 
 

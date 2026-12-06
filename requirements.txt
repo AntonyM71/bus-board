@@ -1,3 +1,6 @@
-# Only the e-ink display needs these; the console display runs on the standard library alone.
+# The board with the console display runs on the standard library alone.
 # On the Pi, deploy/setup.sh installs them instead (from apt, plus the driver with --no-deps).
 pillow>=10.1
+# The setup wizard (python -m transport_board.wizard) only:
+questionary
+rich

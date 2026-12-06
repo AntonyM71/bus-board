@@ -32,7 +32,7 @@ class Departure:
 
     mode: Mode
     operator: str
-    service: str  # e.g. "indigo", or the train's final destination
+    service: str  # e.g. "X1", or the train's final destination
     destination: str  # display name
     calls_at: frozenset[str]  # CRS / ATCO codes this service calls at
     scheduled: datetime

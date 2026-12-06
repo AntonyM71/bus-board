@@ -67,16 +67,7 @@ def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
                   for r in rows("stops.txt") if r["stop_id"] in path_stops}
 
         days = [today + timedelta(days=n) for n in range(-1, DAYS_AHEAD + 1)]
-        ymds = {d.strftime("%Y%m%d"): d for d in days}
-        running = defaultdict(set)  # service_id -> dates it runs
-        for r in rows("calendar.txt"):
-            for ymd, d in ymds.items():
-                if r[WEEKDAYS[d.weekday()]] == "1" and r["start_date"] <= ymd <= r["end_date"]:
-                    running[r["service_id"]].add(ymd)
-        for r in rows("calendar_dates.txt"):
-            if r["date"] in ymds:
-                change = running[r["service_id"]].add if r["exception_type"] == "1" else running[r["service_id"]].discard
-                change(r["date"])
+        running = running_services(rows("calendar.txt"), rows("calendar_dates.txt"), days)
 
         agencies = {r["agency_id"]: r for r in rows("agency.txt")}
         routes = {r["route_id"]: r for r in rows("routes.txt")}
@@ -104,6 +95,21 @@ def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
                     "at": sum(1 for c in s["path"][:s["at"]] if c[1] in coords),
                 })
     return {"version": 2, "built": today.isoformat(), "stop": stop_id, "calls": calls}
+
+
+def running_services(calendar_rows, calendar_date_rows, days: list[date]) -> dict[str, set[str]]:
+    """service_id -> the YYYYMMDD dates among `days` it runs."""
+    ymds = {d.strftime("%Y%m%d"): d for d in days}
+    running = defaultdict(set)
+    for r in calendar_rows:
+        for ymd, d in ymds.items():
+            if r[WEEKDAYS[d.weekday()]] == "1" and r["start_date"] <= ymd <= r["end_date"]:
+                running[r["service_id"]].add(ymd)
+    for r in calendar_date_rows:
+        if r["date"] in ymds:
+            change = running[r["service_id"]].add if r["exception_type"] == "1" else running[r["service_id"]].discard
+            change(r["date"])
+    return running
 
 
 def _seconds(hms: str) -> int:

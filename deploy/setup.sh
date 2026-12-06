@@ -7,12 +7,18 @@ DIR="$(pwd)"
 
 # Pillow, gpiozero and spidev from apt: prebuilt for the Pi, nothing to compile on a Zero.
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-pil python3-gpiozero python3-lgpio python3-spidev
+sudo apt-get install -y python3-venv python3-pil python3-gpiozero python3-lgpio python3-spidev python3-rich python3-prompt-toolkit git
 sudo raspi-config nonint do_spi 0  # 0 means enable
 
 python3 -m venv --system-site-packages .venv
 # --no-deps: the driver lists RPi.GPIO, which it does not use and which needs compiling.
 .venv/bin/pip install --no-deps waveshare-epaper
+.venv/bin/pip install questionary
+
+# No config yet: ask the questions and write config.toml (and the timetable cache).
+if [ ! -f config.toml ]; then
+    .venv/bin/python -m transport_board.wizard || { echo "Setup stopped: no config.toml was written."; exit 1; }
+fi
 
 chmod 600 config.toml  # holds the API key
 

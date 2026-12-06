@@ -1,0 +1,35 @@
+# Offline demo: fake bus and rail sources, no network, no keys.
+#   python -m transport_board.main demo.toml
+
+# Codes that count as "into town": rail CRS codes and bus stop ATCO codes.
+destinations = ["CTR", "RVS", "fake-bus-centre"]
+
+buffer_minutes = 2
+go_now_minutes = 2
+stale_after_minutes = 3
+poll_seconds = 30
+display = "console"      # console | eink (Waveshare 2.13" V4 on a Pi) | eink_preview (writes eink_preview.png)
+# eink_full_refresh_every = 60   # partial updates between full, ghost-clearing refreshes
+# eink_rotate = true             # if the panel is mounted upside down
+
+# API keys live in config.toml, which is git-ignored. Never put a real key in this example file.
+bods_api_key = ""        # live bus positions; leave empty for timetable times only
+live_window_minutes = 5  # fetch live data for buses whose leave-by is this close
+
+# Walk times: set `home` here and `location` on a feed (both [latitude, longitude])
+# and the walk is routed once over OpenStreetMap, then cached in walk_cache.json
+# until either point changes. This sends both points to routing.openstreetmap.de.
+# `walk_minutes` is used when either is missing or the lookup fails with no cache.
+# home = [52.0000, -1.0000]
+
+[[feeds]]
+name = "train"
+source = "fake_rail"
+origin = "ORIGIN"
+walk_minutes = 10
+
+[[feeds]]
+name = "bus"
+source = "fake_bus"
+origin = "ORIGIN"
+walk_minutes = 3
