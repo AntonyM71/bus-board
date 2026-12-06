@@ -1,6 +1,34 @@
 # Transport departure board
 
-A small e-ink panel that lists the next buses and when to leave home for each.
+A small e-ink panel by the front door that tells you when to leave for the bus.
+
+![The board, showing demo data](docs/board.png)
+
+Timetable apps tell you when the bus comes. This board tells you when to walk
+out of the door. It knows how long the walk to your stop takes, adds a minute or
+two to spare, and counts down to that moment. When it arrives, the panel says
+**GO NOW**.
+
+- **Live, where your bus is.** With a free API key, the board follows the buses
+  on the road and shows how late each is running (`+3`), so you leave for the
+  bus that is actually coming. Without one, it falls back to the timetable.
+- **Only your buses.** Pick the places you travel to; the board hides every
+  service that doesn't go there.
+- **Glanceable and silent.** E-ink reads at a glance, needs no backlight, and holds its picture without power. No screen glow, no phone to
+  unlock.
+- **Cheap and small.** A Raspberry Pi Zero 2 W and a 2.13" Waveshare panel are
+  the only hardware.
+- **Set up in about an hour.** A wizard takes your postcode, finds the stops
+  near you, and writes the config. You never look up a stop code.
+- **Private by design.** Your address, stop and keys stay in a local config
+  file. The board talks only to the Bus Open Data Service and, optionally,
+  OpenStreetMap's walking router.
+
+Reading the board above: leave now for the 18:30 X1. Next comes an X1 now due at
+18:43, 3 minutes late; leave for it in 13 minutes. A `*` marks a timetable
+time with no live data.
+
+It covers buses anywhere in England, using the government's open bus data.
 
 To build one, follow the [setup guide](docs/setup-guide.md).
 
