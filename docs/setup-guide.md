@@ -56,8 +56,18 @@ Approval can take a while; you can skip this step and come back.
 If it fails:
 
 - **Connection refused**: the Pi is still booting. Wait a few minutes and try
-  again. If it keeps refusing, SSH is off: put the card back in your computer,
-  create an empty file called `ssh` on its boot drive, and try again.
+  again. If it keeps refusing, SSH is off. Unplug the Pi and put the card back
+  in your computer, which shows a drive called `bootfs`. Create an empty file
+  named `ssh`, with no extension, at the top level of that drive:
+
+  | Computer | Command |
+  |----------|---------|
+  | Windows (PowerShell) | `New-Item E:\ssh` (use the drive letter `bootfs` has) |
+  | macOS | `touch /Volumes/bootfs/ssh` |
+  | Linux | `touch /media/$USER/bootfs/ssh` |
+
+  Eject the card, put it back in the Pi, power on, and wait a couple of minutes
+  before you try again. The Pi deletes the file once it has turned SSH on.
 - **Could not resolve hostname**: either the Pi is not on your network yet
   (check the Wi-Fi details, and that the network is 2.4 GHz), or your computer
   cannot find `.local` names. Look up the Pi's address in your router's device
@@ -65,7 +75,7 @@ If it fails:
 
 ## 6. Get the code
 
-On the Pi:
+While SSHed into the Pi:
 
     sudo apt install -y git
     git clone https://github.com/AntonyM71/bus-board.git
