@@ -33,7 +33,8 @@ def expected_at_stop(path: list[tuple[float, float, datetime, timedelta]], at: i
 
     best = None  # (distance, scheduled time at the nearest point, segment index, fraction along it)
     segments = list(zip(path, path[1:])) or [(path[0], path[0])]
-    for i, ((a_lat, a_lon, a_t, _), (b_lat, b_lon, b_t, _)) in enumerate(segments):
+    for i, ((a_lat, a_lon, a_t, _), (b_lat, b_lon, b_dep, b_wait)) in enumerate(segments):
+        b_t = b_dep - b_wait  # drive to the next stop's arrival: its wait is what a late bus can cut
         (ax, ay), (bx, by) = xy(a_lat, a_lon), xy(b_lat, b_lon)
         dx, dy = bx - ax, by - ay
         length2 = dx * dx + dy * dy
@@ -46,8 +47,9 @@ def expected_at_stop(path: list[tuple[float, float, datetime, timedelta]], at: i
     _, best_t, i, f = best
     late = recorded_at - best_t
     if late > timedelta(0):
-        first = i + 1 if f < 1 else i + 2  # a bus standing at a stop has used, or is using, its wait
-        late = max(late - sum((p[3] for p in path[first:at + 1]), timedelta(0)), timedelta(0))
+        # Waits from the segment's end stop to ours. A bus standing at a stop is timed against
+        # its arrival there, so time already spent waiting shows up as lateness.
+        late = max(late - sum((p[3] for p in path[i + 1:at + 1]), timedelta(0)), timedelta(0))
     return path[at][2] + late
 
 

@@ -238,8 +238,8 @@ class LiveBusBods(unittest.TestCase):
 
     def test_waiting_time_in_the_cache_reaches_the_estimate(self):
         path = [[52.0, -1.0, "11:50:00", 0], [52.0, -0.99, "12:10:00", 180], [52.0, -0.98, "12:30:00", 0]]
-        self.live = [activity(recorded=iso(12, 5), lon=-0.995)]  # 5 late, 3 min wait at STOP
-        self.assertNear(self.expected(self.source(at_s(12, 5), calls=[call(path=path)])), at_s(12, 12))
+        self.live = [activity(recorded=iso(12, 5), lon=-0.995)]  # 6.5 late against arrival 12:07, 3 min wait
+        self.assertNear(self.expected(self.source(at_s(12, 5), calls=[call(path=path)])), at_s(12, 13) + timedelta(seconds=30))
 
     def test_no_key_never_fetches(self):
         self.live = [activity(recorded=iso(12, 5), lon=-0.995)]
