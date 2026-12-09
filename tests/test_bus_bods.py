@@ -40,7 +40,7 @@ GTFS = {
     "stop_times.txt": (
         "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type\n"
         'T_DAY,11:00:00,11:00:00,FAR,0,"",0\n'  # 70 min before STOP: outside the path window
-        'T_DAY,11:50:00,11:50:00,BEFORE,1,"",0\n'
+        'T_DAY,11:48:00,11:50:00,BEFORE,1,"",0\n'  # waits 2 minutes
         'T_DAY,12:10:00,12:10:00,STOP,2,"",0\n'
         'T_DAY,12:30:00,12:30:00,TOWN,3,"",0\n'
         'T_LATE,24:20:00,24:20:00,STOP,0,"",0\n'  # 00:20 the next morning
@@ -110,12 +110,12 @@ class BusBods(unittest.TestCase):
         self.assertNotIn("20261112", day["dates"])  # calendar_dates removal
         self.assertNotIn("20261114", day["dates"])  # Saturday
 
-    def test_cache_v2_records_operator_origin_and_path(self):
+    def test_cache_v3_records_operator_origin_path_and_waits(self):
         cache = build_cache(self.zip, "STOP", WED)
-        self.assertEqual(cache["version"], 2)
+        self.assertEqual(cache["version"], 3)
         day = {c["time"]: c for c in cache["calls"]}["12:10:00"]
         self.assertEqual((day["noc"], day["origin"], day["origin_time"]), ("EXBU", "FAR", "11:00:00"))
-        self.assertEqual(day["path"], [[52.0, -1.0, "11:50:00"], [52.0, -0.99, "12:10:00"], [52.0, -0.98, "12:30:00"]])
+        self.assertEqual(day["path"], [[52.0, -1.0, "11:50:00", 120], [52.0, -0.99, "12:10:00", 0], [52.0, -0.98, "12:30:00", 0]])
         self.assertEqual(day["at"], 1)
 
     def test_stop_without_coordinates_gets_no_path(self):
@@ -181,7 +181,7 @@ def call(**changes):
         "time": "12:10:00", "dates": [f"202611{d:02d}" for d in range(4, 19)],
         "operator": "Example Buses", "noc": "EXBU", "service": "X1", "destination": "Town",
         "calls_at": ["TOWN"], "origin": "FAR", "origin_time": "11:00:00",
-        "path": [[52.0, -1.0, "11:50:00"], [52.0, -0.99, "12:10:00"], [52.0, -0.98, "12:30:00"]], "at": 1,
+        "path": [[52.0, -1.0, "11:50:00", 0], [52.0, -0.99, "12:10:00", 0], [52.0, -0.98, "12:30:00", 0]], "at": 1,
     }
     c.update(changes)
     return c
@@ -198,7 +198,7 @@ class LiveBusBods(unittest.TestCase):
         self.live = []  # activities the stub feed returns
         self.feed_error = None  # exception the stub feed raises
 
-    def source(self, now, calls=None, version=2, api_key="SECRETKEY"):
+    def source(self, now, calls=None, version=3, api_key="SECRETKEY"):
         cache = {"built": now.date().isoformat(), "stop": "STOP", "calls": calls or [call()]}
         if version:
             cache["version"] = version
@@ -235,6 +235,11 @@ class LiveBusBods(unittest.TestCase):
         self.assertEqual(self.fetches[0][1], "SECRETKEY")
         min_lon, min_lat, max_lon, max_lat = self.fetches[0][0]
         self.assertTrue(min_lon < -1.0 and max_lon > -0.98 and min_lat < 52.0 < max_lat)
+
+    def test_waiting_time_in_the_cache_reaches_the_estimate(self):
+        path = [[52.0, -1.0, "11:50:00", 0], [52.0, -0.99, "12:10:00", 180], [52.0, -0.98, "12:30:00", 0]]
+        self.live = [activity(recorded=iso(12, 5), lon=-0.995)]  # 5 late, 3 min wait at STOP
+        self.assertNear(self.expected(self.source(at_s(12, 5), calls=[call(path=path)])), at_s(12, 12))
 
     def test_no_key_never_fetches(self):
         self.live = [activity(recorded=iso(12, 5), lon=-0.995)]

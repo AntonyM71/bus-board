@@ -13,6 +13,7 @@ from transport_board.core.ports import SourceError
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DAYS_AHEAD = 7  # how long a cache stays usable if downloads keep failing
 PATH_MINUTES = 45  # how far back from the stop a trip's path reaches
+CACHE_VERSION = 3  # 3: path stops carry their waiting time
 
 
 def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
@@ -43,9 +44,11 @@ def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
 
         # Pass 2: every call of those trips: origin, path to this stop, and where they go next.
         wanted = {t.encode() for t in at_stop}
-        trip_calls = defaultdict(list)  # trip_id -> [(stop_sequence, stop_id, departure_time)]
+        trip_calls = defaultdict(list)  # trip_id -> [(stop_sequence, stop_id, departure_time, wait_seconds)]
         for r in stop_times(lambda line: line.split(b",", 1)[0] in wanted):
-            trip_calls[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], r["departure_time"]))
+            # Timetabled waiting at a stop: time a late bus can make up.
+            wait = max(0, _seconds(r["departure_time"]) - _seconds(r["arrival_time"] or r["departure_time"]))
+            trip_calls[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], r["departure_time"], wait))
 
         shape = {}  # trip_id -> fields derived from its calls
         for trip, trip_stops in trip_calls.items():
@@ -91,10 +94,10 @@ def build_cache(gtfs_zip: Path, stop_id: str, today: date) -> dict:
                     "origin_time": s["origin_time"],
                     # ponytail: a path stop missing from stops.txt is left out of the path,
                     # which only weakens the position match for that trip.
-                    "path": [[*coords[c[1]], c[2]] for c in s["path"] if c[1] in coords],
+                    "path": [[*coords[c[1]], c[2], c[3]] for c in s["path"] if c[1] in coords],
                     "at": sum(1 for c in s["path"][:s["at"]] if c[1] in coords),
                 })
-    return {"version": 2, "built": today.isoformat(), "stop": stop_id, "calls": calls}
+    return {"version": CACHE_VERSION, "built": today.isoformat(), "stop": stop_id, "calls": calls}
 
 
 def running_services(calendar_rows, calendar_date_rows, days: list[date]) -> dict[str, set[str]]:
