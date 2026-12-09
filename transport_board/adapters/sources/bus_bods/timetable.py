@@ -118,3 +118,8 @@ def running_services(calendar_rows, calendar_date_rows, days: list[date]) -> dic
 def _seconds(hms: str) -> int:
     h, m, s = map(int, hms.split(":"))
     return h * 3600 + m * 60 + s
+
+
+def hms(text: str) -> timedelta:
+    """A GTFS "HH:MM:SS" (hours can pass 24) as a timedelta."""
+    return timedelta(seconds=_seconds(text))
