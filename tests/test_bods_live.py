@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from transport_board.adapters.sources.bus_bods.live import expected_at_stop, parse_siri_vm
@@ -72,7 +72,14 @@ def T(h, m):
 
 
 # BEFORE, STOP, TOWN along a line of latitude, about 685 m apart; STOP is at index 1.
-PATH = [(52.0, -1.0, T(11, 50)), (52.0, -0.99, T(12, 10)), (52.0, -0.98, T(12, 30))]
+Z = timedelta(0)
+PATH = [(52.0, -1.0, T(11, 50), Z), (52.0, -0.99, T(12, 10), Z), (52.0, -0.98, T(12, 30), Z)]
+W = timedelta(minutes=3)
+# Same line; STOP (index 1) has 3 minutes' waiting time.
+WAIT_AT_STOP = [(52.0, -1.0, T(11, 50), Z), (52.0, -0.99, T(12, 10), W), (52.0, -0.98, T(12, 30), Z)]
+# BEFORE, MID (3 min wait), STOP at index 2, TOWN.
+WAIT_AT_MID = [(52.0, -1.0, T(11, 50), Z), (52.0, -0.99, T(12, 0), W),
+               (52.0, -0.98, T(12, 10), Z), (52.0, -0.97, T(12, 20), Z)]
 
 
 class ExpectedAtStop(unittest.TestCase):
@@ -97,6 +104,25 @@ class ExpectedAtStop(unittest.TestCase):
 
     def test_vehicle_before_path_start_is_rejected(self):
         self.assertIsNone(expected_at_stop(PATH, 1, 52.0, -1.03, T(11, 30)))  # about 2 km west
+
+    # Position is timed against arrivals (departure minus wait): halfway BEFORE->STOP is 11:58:30.
+    def test_late_bus_catches_up_by_waiting_time_ahead(self):  # 6.5 late, 3 min wait at our stop
+        self.assertNear(expected_at_stop(WAIT_AT_STOP, 1, 52.0, -0.995, T(12, 5)), T(12, 13) + timedelta(seconds=30))
+
+    def test_small_lateness_is_absorbed_not_turned_early(self):  # 2.5 late, 3 min wait
+        self.assertNear(expected_at_stop(WAIT_AT_STOP, 1, 52.0, -0.995, T(12, 1)), T(12, 10))
+
+    def test_early_bus_ignores_waiting_time(self):  # 3.5 early
+        self.assertNear(expected_at_stop(WAIT_AT_STOP, 1, 52.0, -0.995, T(11, 55)), T(12, 6) + timedelta(seconds=30))
+
+    def test_late_bus_at_a_stop_leaves_at_once(self):  # at MID (arrive 11:57, depart 12:00) at 12:05
+        self.assertNear(expected_at_stop(WAIT_AT_MID, 2, 52.0, -0.99, T(12, 5)), T(12, 15))
+
+    def test_bus_waiting_at_a_timing_point_is_on_time(self):  # at MID at 11:58, waiting to depart 12:00
+        self.assertNear(expected_at_stop(WAIT_AT_MID, 2, 52.0, -0.99, T(11, 58)), T(12, 10))
+
+    def test_waiting_time_between_bus_and_stop_counts(self):  # halfway BEFORE->MID (11:53:30), 6.5 late
+        self.assertNear(expected_at_stop(WAIT_AT_MID, 2, 52.0, -0.995, T(12, 0)), T(12, 13) + timedelta(seconds=30))
 
 
 if __name__ == "__main__":

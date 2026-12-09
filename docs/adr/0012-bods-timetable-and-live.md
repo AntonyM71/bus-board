@@ -10,7 +10,7 @@ BODS publishes regional GTFS timetables (about 200 MB zipped) and live vehicle p
 
 The `bus_bods` source downloads the region's GTFS zip in a background thread once a day, keeps one stop's calls for the coming week in `timetable_<stop>.json`, and answers polls from that.
 
-The source derives live times from vehicle positions. It matches a live bus to a timetabled trip by operator and the time the bus left its first stop, because the feed's own journey numbers don't match the timetable's. It places the bus on the trip's last 45 minutes of route and assumes it stays as late as it is now. It ignores positions more than 300 m off the route or more than 5 minutes old, and leaves an ambiguous match as a timetable time. It fetches live data only while a bus's leave-by time is within `live_window_minutes` (or it is already following a bus), at most once a minute, and backs off up to 15 minutes after errors.
+The source derives live times from vehicle positions. It matches a live bus to a timetabled trip by operator and the time the bus left its first stop, because the feed's own journey numbers don't match the timetable's. It places the bus on the trip's last 45 minutes of route and assumes a late bus catches up only by the timetable's waiting time (departure minus arrival) at the stops still ahead of it, ours included, never becoming early; an early bus stays early. It ignores positions more than 300 m off the route or more than 5 minutes old, and leaves an ambiguous match as a timetable time. It fetches live data only while a bus's leave-by time is within `live_window_minutes` (or it is already following a bus), at most once a minute, and backs off up to 15 minutes after errors.
 
 ## Consequences
 

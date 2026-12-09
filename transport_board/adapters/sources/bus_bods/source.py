@@ -24,11 +24,10 @@ from transport_board.core.domain import Departure, Mode
 from transport_board.core.ports import Clock, SourceError
 
 from .live import expected_at_stop, parse_siri_vm
-from .timetable import DAYS_AHEAD, build_cache
+from .timetable import CACHE_VERSION, DAYS_AHEAD, build_cache
 
 URL = "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/{}/"
 LIVE_URL = "https://data.bus-data.dft.gov.uk/api/v1/datafeed/?boundingBox={},{},{},{}&api_key={}"
-CACHE_VERSION = 2
 REFRESH_AFTER = timedelta(hours=24)
 RETRY_AFTER = timedelta(minutes=30)
 HORIZON = timedelta(hours=3)  # how far ahead get_departures looks
@@ -191,7 +190,7 @@ class BodsSource:
             if reporting[key] > 1:  # two buses claiming one journey: trust neither
                 continue
             c, _, start = by_key[key]
-            path = [(lat, lon, start + _hms(t)) for lat, lon, t in c["path"]]
+            path = [(lat, lon, start + _hms(t), timedelta(seconds=w)) for lat, lon, t, w in c["path"]]
             when = expected_at_stop(path, c["at"], r.lat, r.lon, r.recorded_at)
             if when is not None:
                 expected[(id(c), start)] = self._estimates[key] = when
@@ -221,6 +220,6 @@ def _bbox(needed: list, reach: timedelta) -> tuple[float, float, float, float]:
     points = []
     for c, _, _ in needed:
         stop = _hms(c["path"][c["at"]][2])
-        points += [(lat, lon) for lat, lon, t in c["path"] if stop - _hms(t) <= reach]
+        points += [(lat, lon) for lat, lon, t, _ in c["path"] if stop - _hms(t) <= reach]
     lats, lons = [p[0] for p in points], [p[1] for p in points]
     return (min(lons) - BBOX_MARGIN, min(lats) - BBOX_MARGIN, max(lons) + BBOX_MARGIN, max(lats) + BBOX_MARGIN)
