@@ -17,6 +17,7 @@ W, H = 250, 122
 BLACK, WHITE = 0, 1
 ROWS = 3
 HEAD_H, ROW_H, FOOT_H = 44, 22, 12
+SERVICE_X = 112  # route name column: clear of the widest time, "16:23 (99 late)"
 
 
 def _font(size: int):
@@ -62,9 +63,9 @@ def render(snapshot: BoardSnapshot) -> Image.Image:
             ink = WHITE
         cancelled = r.state is RowState.CANCELLED
         right = "cancelled" if cancelled else f"{_minutes(r, snapshot)} min"
-        late = f" +{r.delay_minutes}" if r.delay_minutes else ""
+        late = f" ({r.delay_minutes} late)" if r.delay_minutes else ""
         draw.text((4, top + 1), _time(r) + late, font=mid, fill=ink)
-        draw.text((78, top + 1), r.departure.service, font=mid, fill=ink)
+        draw.text((SERVICE_X, top + 1), r.departure.service, font=mid, fill=ink)
         draw.text((W - 4, top + 1), right, font=mid, fill=ink, anchor="ra")
         if cancelled:
             draw.line((4, top + ROW_H // 2, 180, top + ROW_H // 2), fill=ink)
